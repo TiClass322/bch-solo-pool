@@ -177,7 +177,7 @@ func TestWebXSSSafeJSONAndNoInnerHTML(t *testing.T) {
 	}
 	for _, required := range []string{`role="tablist"`, `id="btn-send"`, `id="btn-theme"`, `id="pm-sidebar"`, `id="panel-api"`} {
 		if !strings.Contains(htmlText, required) {
-			t.Fatalf("index.html missing expected Postman Workbench marker %s", required)
+			t.Fatalf("index.html missing expected Workbench marker %s", required)
 		}
 	}
 

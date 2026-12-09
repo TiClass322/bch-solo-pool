@@ -8,7 +8,7 @@
 
 **Language / Язык:** [English](#english) | [Русский](#русский)
 
-![bch-solo-pool live SSE dashboard](docs/dashboard.png)
+![bch-solo-pool live Stratum Workbench dashboard](docs/dashboard.png)
 
 ---
 
@@ -43,7 +43,7 @@ flowchart LR
         STRATUM["Stratum v1 Server (BIP320 AsicBoost, VarDiff, Dedup)"]
         JOBS["Job Manager + BCH Builder (CashAddr, BIP34, CTOR)"]
         STORE["Sliding RingBuffer + SQLite (WAL)"]
-        WEB["Embedded Live UI (go:embed) + SSE (/api/events)"]
+        WEB["Embedded Workbench UI (go:embed) + SSE (/api/events)"]
         PROM["Prometheus (/metrics)"]
         TG["Telegram Alerts (Block / Best Share)"]
     end
@@ -73,6 +73,7 @@ flowchart LR
 - **BIP320 AsicBoost (`version-rolling`):** Negotiates `0x1fffe000` (with `min-bit-count` validation) via `mining.configure` and enforces negotiated bits in both share verification and full block assembly. Also supports `mining.ping` and `mining.suggest_difficulty`.
 - **Node Chain Safety Check:** On startup in non-demo mode, verifies `getblockchaininfo.chain` matches `BCH_NETWORK` (fail-closed if misconfigured).
 - **Pure-Go Everywhere (`CGO_ENABLED=0`):** Zero C toolchains required — builds statically for `linux/amd64`, `linux/arm64` (Raspberry Pi / Umbrel), and `windows/amd64`.
+- **Interactive Stratum Workbench UI:** Embedded zero-dependency dashboard (`go:embed`, strict `default-src 'self'` CSP, zero `innerHTML`) featuring Dark/Light themes, sidebar navigation (`Overview`, `Workers`, `Blocks`, `API Inspector`), `1h`/`6h`/`24h` effective hashrate chart, worker filter, and a built-in Pool API explorer with live SSE event stream.
 
 ---
 
@@ -101,7 +102,7 @@ go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
 ```
 
 Open in your browser:
-- **Live SSE Dashboard:** `http://127.0.0.1:18080` (Windows) or `http://127.0.0.1:8080` (Linux/macOS)
+- **Live Workbench Dashboard (Dark/Light + API Inspector):** `http://127.0.0.1:18080` (Windows) or `http://127.0.0.1:8080` (Linux/macOS)
 - **JSON Status API:** `http://127.0.0.1:18080/api/status`
 - **Prometheus Metrics:** `http://127.0.0.1:9090/metrics`
 
@@ -288,7 +289,7 @@ bash scripts/regtest_e2e.sh
 | `BCH_NETWORK` | `--network` | `mainnet` (`regtest` in `--demo`) | `mainnet` \| `testnet4` \| `chipnet` \| `regtest` |
 | `PAYOUT_ADDRESS` | `--payout` | *(required)* | CashAddr or Legacy Base58Check payout address |
 | `STRATUM_LISTEN` | `--stratum` | `0.0.0.0:3333` | Stratum v1 TCP bind address |
-| `WEB_LISTEN` | `--web` | `127.0.0.1:8080` | Embedded live SSE dashboard address |
+| `WEB_LISTEN` | `--web` | `127.0.0.1:8080` | Embedded Workbench dashboard & SSE address |
 | `METRICS_LISTEN` | `--metrics` | `127.0.0.1:9090` | Prometheus `/metrics` HTTP address |
 | `PPROF_LISTEN` | `--pprof` | *(disabled)* | Optional isolated `pprof` bind address |
 | `BCHN_RPC_URL` | `--rpc-url` | *(required unless `--demo`)* | BCHN JSON-RPC HTTP endpoint |
@@ -336,6 +337,7 @@ bash scripts/regtest_e2e.sh
 - **BIP320 AsicBoost (`version-rolling`):** согласование маски `0x1fffe000` (с проверкой `min-bit-count`), валидация `version_bits` и при проверке шар, и при сборке блока. Также поддержаны `mining.ping` и `mining.suggest_difficulty`.
 - **Защита от перепутанной сети:** при подключении к реальной ноде BCHN пул проверяет, что `getblockchaininfo.chain` совпадает с `BCH_NETWORK`.
 - **Ноль C-зависимостей (`CGO_ENABLED=0`):** статическая сборка без GCC под `linux/amd64`, `linux/arm64` (Raspberry Pi / Umbrel) и `windows/amd64`.
+- **Обновлённый веб-интерфейс (Stratum Workbench):** встроенный дашборд (`go:embed`, строгий CSP `default-src 'self'`, без `innerHTML`) с переключением тёмной и светлой темы, боковой навигацией (`Overview`, `Workers`, `Blocks`, `API Inspector`), графиком хешрейта `1h`/`6h`/`24h`, поиском по воркерам и встроенным инспектором Pool API + живым логом SSE-событий.
 
 ---
 
@@ -364,7 +366,7 @@ go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
 ```
 
 Откройте в браузере:
-- **Живой SSE-дашборд:** `http://127.0.0.1:18080` (Windows) или `http://127.0.0.1:8080` (Linux/macOS)
+- **Веб-дашборд (Dark/Light + API Inspector):** `http://127.0.0.1:18080` (Windows) или `http://127.0.0.1:8080` (Linux/macOS)
 - **JSON API статуса:** `http://127.0.0.1:18080/api/status`
 - **Метрики Prometheus:** `http://127.0.0.1:9090/metrics`
 
@@ -544,7 +546,7 @@ bash scripts/regtest_e2e.sh
 | `BCH_NETWORK` | `--network` | `mainnet` (`regtest` в `--demo`) | `mainnet` \| `testnet4` \| `chipnet` \| `regtest` |
 | `PAYOUT_ADDRESS` | `--payout` | *(обязательно)* | CashAddr или Legacy Base58Check адрес выплаты |
 | `STRATUM_LISTEN` | `--stratum` | `0.0.0.0:3333` | Адрес TCP-сервера Stratum v1 |
-| `WEB_LISTEN` | `--web` | `127.0.0.1:8080` | Адрес веб-дашборда и SSE |
+| `WEB_LISTEN` | `--web` | `127.0.0.1:8080` | Адрес встроенного веб-дашборда и SSE |
 | `METRICS_LISTEN` | `--metrics` | `127.0.0.1:9090` | Адрес метрик Prometheus `/metrics` |
 | `PPROF_LISTEN` | `--pprof` | *(выключен)* | Изолированный HTTP-сервер профилирования `pprof` |
 | `BCHN_RPC_URL` | `--rpc-url` | *(обязательно без `--demo`)* | URL JSON-RPC ноды BCHN |

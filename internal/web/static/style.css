@@ -536,7 +536,7 @@ select {
   white-space: nowrap;
 }
 
-/* Postman Request Bar */
+/* Request Runner Bar */
 .pm-request-bar {
   display: flex;
   flex-wrap: wrap;
