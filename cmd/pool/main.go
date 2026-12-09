@@ -12,17 +12,26 @@ import (
 	"time"
 
 	"github.com/TiClass322/bch-solo-pool/internal/config"
+	"github.com/TiClass322/bch-solo-pool/internal/guard"
 	"github.com/TiClass322/bch-solo-pool/internal/rpc"
+	"github.com/TiClass322/bch-solo-pool/internal/store"
 	"github.com/TiClass322/bch-solo-pool/internal/stratum"
 )
 
-type logSink struct {
-	logger    *slog.Logger
-	mu        sync.Mutex
-	bestShare float64
+type poolSink struct {
+	logger *slog.Logger
+	store  *store.Store
 }
 
-func (s *logSink) OnShare(ev stratum.ShareEvent) {
+func (s *poolSink) OnShare(ev stratum.ShareEvent) {
+	recCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	newBest, err := s.store.RecordShare(recCtx, ev)
+	if err != nil {
+		s.logger.Warn("persist share failed", "worker", ev.Worker, "err", err)
+	}
+
 	if ev.Status != stratum.ShareAccepted {
 		s.logger.Debug("share not accepted",
 			"worker", ev.Worker,
@@ -31,13 +40,6 @@ func (s *logSink) OnShare(ev stratum.ShareEvent) {
 		)
 		return
 	}
-
-	s.mu.Lock()
-	isNewBest := ev.ShareDiff > s.bestShare
-	if isNewBest {
-		s.bestShare = ev.ShareDiff
-	}
-	s.mu.Unlock()
 
 	if ev.IsBlock {
 		s.logger.Info("SOLO BLOCK FOUND",
@@ -48,18 +50,26 @@ func (s *logSink) OnShare(ev stratum.ShareEvent) {
 		)
 		return
 	}
-	if isNewBest {
+
+	if newBest {
 		pct := 0.0
 		if ev.NetworkDiff > 0 {
 			pct = (ev.ShareDiff / ev.NetworkDiff) * 100
 		}
-		s.logger.Info("new best share",
+		snap, snapErr := s.store.Snapshot(recCtx, time.Now())
+		hr1m := 0.0
+		if snapErr == nil {
+			hr1m = snap.Hashrate1m
+		}
+		s.logger.Info("new all-time best share",
 			"worker", ev.Worker,
 			"share_diff", fmt.Sprintf("%.6g", ev.ShareDiff),
 			"network_pct", fmt.Sprintf("%.4f%%", pct),
+			"hashrate_1m_hs", fmt.Sprintf("%.3g", hr1m),
 		)
 		return
 	}
+
 	s.logger.Debug("share accepted",
 		"worker", ev.Worker,
 		"share_diff", fmt.Sprintf("%.6g", ev.ShareDiff),
@@ -67,15 +77,15 @@ func (s *logSink) OnShare(ev stratum.ShareEvent) {
 	)
 }
 
-func (s *logSink) OnWorkerConnect(worker, remoteAddr string) {
+func (s *poolSink) OnWorkerConnect(worker, remoteAddr string) {
 	s.logger.Info("worker connected", "worker", worker, "remote", remoteAddr)
 }
 
-func (s *logSink) OnWorkerDisconnect(worker, remoteAddr string) {
+func (s *poolSink) OnWorkerDisconnect(worker, remoteAddr string) {
 	s.logger.Info("worker disconnected", "worker", worker, "remote", remoteAddr)
 }
 
-func (s *logSink) OnNewTemplate(height int64, prevHash string, networkDiff float64) {
+func (s *poolSink) OnNewTemplate(height int64, prevHash string, networkDiff float64) {
 	shortPrev := prevHash
 	if len(shortPrev) > 16 {
 		shortPrev = shortPrev[:16] + "..."
@@ -99,6 +109,31 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	st, err := store.Open(cfg.SQLitePath)
+	if err != nil {
+		logger.Error("failed to open sqlite store", "path", cfg.SQLitePath, "err", err)
+		os.Exit(1)
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			logger.Warn("sqlite close error", "err", err)
+		}
+	}()
+
+	if snap, err := st.Snapshot(ctx, time.Now()); err == nil {
+		logger.Info("loaded persisted state",
+			"sqlite_path", cfg.SQLitePath,
+			"best_share", fmt.Sprintf("%.6g", snap.BestShare),
+			"blocks_found", snap.BlocksFound,
+			"total_accepted", snap.TotalAccepted,
+		)
+	}
+
+	connGuard := guard.New(guard.Config{
+		MaxConnsPerIP: cfg.MaxConnsPerIP,
+		AllowCIDRs:    cfg.AllowCIDRs,
+	})
 
 	var node rpc.NodeClient
 	initialDiff := cfg.InitialDiff
@@ -131,7 +166,10 @@ func main() {
 		node = client
 	}
 
-	sink := &logSink{logger: logger}
+	sink := &poolSink{
+		logger: logger,
+		store:  st,
+	}
 	jm, err := stratum.NewJobManager(stratum.JobManagerConfig{
 		Node:               node,
 		PayoutScriptPubKey: cfg.PayoutScriptPubKey,
@@ -158,6 +196,7 @@ func main() {
 		MinDiff:     1e-12,
 		JobManager:  jm,
 		NodeClient:  node,
+		Guard:       connGuard,
 		Sink:        sink,
 		Logger:      logger,
 	})
@@ -167,6 +206,21 @@ func main() {
 	}
 
 	var wg sync.WaitGroup
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				connGuard.Cleanup(30 * time.Minute)
+			}
+		}
+	}()
 
 	if !cfg.Demo && cfg.ZMQHashBlock != "" {
 		watcher := rpc.NewZMQWatcher(cfg.ZMQHashBlock, logger)

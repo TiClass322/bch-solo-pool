@@ -325,8 +325,8 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 		return
 	}
 	if len(msg.Params) < 5 {
-		s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 		s.replyError(msg.ID, ErrCodeOther, "invalid submit params count")
+		s.recordInvalidStrike()
 		return
 	}
 
@@ -336,14 +336,14 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 		json.Unmarshal(msg.Params[2], &en2Hex) != nil ||
 		json.Unmarshal(msg.Params[3], &ntimeHex) != nil ||
 		json.Unmarshal(msg.Params[4], &nonceHex) != nil {
-		s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 		s.replyError(msg.ID, ErrCodeOther, "malformed submit parameters")
+		s.recordInvalidStrike()
 		return
 	}
 	if len(msg.Params) >= 6 {
 		if err := json.Unmarshal(msg.Params[5], &versionBitsHex); err != nil {
-			s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 			s.replyError(msg.ID, ErrCodeOther, "malformed version_bits parameter")
+			s.recordInvalidStrike()
 			return
 		}
 	}
@@ -381,20 +381,20 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 
 	en2Bytes, err := hex.DecodeString(en2Hex)
 	if err != nil || len(en2Bytes) != s.server.cfg.ExtraNonce2Size {
-		s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 		emitRejected(ShareRejected, ErrCodeOther, "invalid extraNonce2 length", job, 0)
+		s.recordInvalidStrike()
 		return
 	}
 	ntimeBytes, err := hex.DecodeString(ntimeHex)
 	if err != nil || len(ntimeBytes) != 4 {
-		s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 		emitRejected(ShareRejected, ErrCodeOther, "invalid ntime", job, 0)
+		s.recordInvalidStrike()
 		return
 	}
 	nonceBytes, err := hex.DecodeString(nonceHex)
 	if err != nil || len(nonceBytes) != 4 {
-		s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 		emitRejected(ShareRejected, ErrCodeOther, "invalid nonce", job, 0)
+		s.recordInvalidStrike()
 		return
 	}
 
@@ -402,8 +402,8 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 	nonceVal := binary.BigEndian.Uint32(nonceBytes)
 
 	if ntimeVal < job.MinTime || ntimeVal > job.CurTime+7200 {
-		s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 		emitRejected(ShareRejected, ErrCodeOther, "ntime out of range", job, 0)
+		s.recordInvalidStrike()
 		return
 	}
 
@@ -411,20 +411,20 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 	normVB := ""
 	if versionBitsHex != "" {
 		if !vrEnabled {
-			s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 			emitRejected(ShareRejected, ErrCodeOther, "version-rolling not negotiated", job, 0)
+			s.recordInvalidStrike()
 			return
 		}
 		vbBytes, err := hex.DecodeString(versionBitsHex)
 		if err != nil || len(vbBytes) != 4 {
-			s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 			emitRejected(ShareRejected, ErrCodeOther, "invalid version_bits hex", job, 0)
+			s.recordInvalidStrike()
 			return
 		}
 		rolledBits := binary.BigEndian.Uint32(vbBytes)
 		if rolledBits&^vrMask != 0 {
-			s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 			emitRejected(ShareRejected, ErrCodeOther, "version_bits outside negotiated BIP320 mask", job, 0)
+			s.recordInvalidStrike()
 			return
 		}
 		effVersion = (job.Version &^ vrMask) | (rolledBits & vrMask)
@@ -433,8 +433,8 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 
 	dedupKey := s.en1Hex + "|" + strings.ToLower(en2Hex) + "|" + strings.ToLower(ntimeHex) + "|" + strings.ToLower(nonceHex) + "|" + normVB
 	if !job.MarkShareIfNew(dedupKey) {
-		s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 		emitRejected(ShareDuplicate, ErrCodeDuplicateShare, "duplicate share", job, 0)
+		s.recordInvalidStrike()
 		return
 	}
 
@@ -463,8 +463,8 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 		shareTarget = job.Target
 	}
 	if !bch.MeetsTarget(hdrHash, shareTarget) {
-		s.server.cfg.Guard.RecordInvalid(s.remoteIP)
 		emitRejected(ShareRejected, ErrCodeLowDifficulty, "share above target (low difficulty)", job, shareDiff)
+		s.recordInvalidStrike()
 		return
 	}
 
@@ -516,6 +516,13 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 	s.mu.Unlock()
 	if changed {
 		s.pushDifficulty(newDiff)
+	}
+}
+
+func (s *session) recordInvalidStrike() {
+	if s.server.cfg.Guard.RecordInvalid(s.remoteIP) {
+		s.server.cfg.Logger.Warn("banning abusive stratum IP", "ip", s.remoteIP.String())
+		s.close()
 	}
 }
 

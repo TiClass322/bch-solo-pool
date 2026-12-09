@@ -27,7 +27,7 @@ go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
 
 - [x] **Milestone 1:** Project bootstrap, fail-fast configuration, and BCH consensus primitives (`address`, `coinbase`, `merkle`, `header`)
 - [x] **Milestone 2:** BCHN RPC + ZMQ client, built-in MockNode, Stratum v1 server (`VarDiff`, BIP320 `version-rolling`), and `cmd/miner-sim`
-- [ ] **Milestone 3:** Anti-flood guard and pure-Go SQLite (WAL) persistence
+- [x] **Milestone 3:** Anti-flood guard (`CIDR`, per-IP cap, Token Bucket, strike bans) and pure-Go SQLite (WAL) persistence + sliding-window ring buffer
 - [ ] **Milestone 4:** Embedded live SSE dashboard, Prometheus metrics, and Telegram alerts
 - [ ] **Milestone 5:** CLI load benchmark (`cmd/loadgen`) and `pprof` profiling
 - [ ] **Milestone 6:** Production Docker Compose (pruned BCHN), Umbrel manifest, `regtest` CI, and interview/article docs
