@@ -1,0 +1,8 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: "bch-solo-pool"
+    static_configs:
+      - targets: ["bch-solo-pool:9090"]

@@ -1,0 +1,26 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: bch-solo-pool_server_1
+      APP_PORT: 8080
+
+  server:
+    image: ghcr.io/ticlass322/bch-solo-pool:latest
+    restart: on-failure
+    ports:
+      - "3333:3333"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    environment:
+      BCH_NETWORK: mainnet
+      PAYOUT_ADDRESS: ${PAYOUT_ADDRESS:-}
+      STRATUM_LISTEN: 0.0.0.0:3333
+      WEB_LISTEN: 0.0.0.0:8080
+      METRICS_LISTEN: 0.0.0.0:9090
+      BCHN_RPC_URL: ${BCHN_RPC_URL:-http://bchn:8332}
+      BCHN_RPC_USER: ${BCHN_RPC_USER:-}
+      BCHN_RPC_PASS: ${BCHN_RPC_PASS:-}
+      BCHN_ZMQ_HASHBLOCK: ${BCHN_ZMQ_HASHBLOCK:-tcp://bchn:28332}
+      SQLITE_PATH: /data/bch-solo-pool.db

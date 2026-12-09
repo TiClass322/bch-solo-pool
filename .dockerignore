@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+*.exe
+*.prof
+coverage.out
+bin/
+docs/
+deploy/
+scripts/

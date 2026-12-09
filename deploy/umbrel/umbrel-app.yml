@@ -1,0 +1,23 @@
+manifestVersion: 1
+id: bch-solo-pool
+category: bitcoin
+name: BCH Solo Pool
+version: "1.0.0"
+tagline: Zero-fee pure-Go Bitcoin Cash solo mining pool with live SSE dashboard
+description: >-
+  Run your own private 0% fee Bitcoin Cash (BCH) Stratum v1 solo pool directly
+  against a pruned Bitcoin Cash Node. Supports BIP320 AsicBoost version-rolling,
+  VarDiff, per-IP anti-flood protection, SQLite WAL persistence, Poisson lottery
+  odds, Prometheus /metrics, and optional Telegram block & best-share alerts.
+developer: TiClass322
+website: https://github.com/TiClass322/bch-solo-pool
+dependencies: []
+repo: https://github.com/TiClass322/bch-solo-pool
+support: https://github.com/TiClass322/bch-solo-pool/issues
+port: 8080
+gallery: []
+releaseNotes: >-
+  Initial release with pure-Go Stratum v1 server, BIP320 AsicBoost, embedded live
+  SSE dashboard, SQLite WAL persistence, Prometheus metrics, and Telegram alerts.
+submitter: TiClass322
+submission: https://github.com/TiClass322/bch-solo-pool
