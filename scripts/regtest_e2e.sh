@@ -102,6 +102,8 @@ if ! timeout 60s "$TMP_DIR/miner-sim" \
 fi
 
 stop_pool
+H_AFTER_AB="$(bcli getblockcount)"
+LEGACY_BLK_H=$((H_AFTER_AB + 1))
 for _ in $(seq 1 3); do
   bcli -rpcwallet=pooltest sendtoaddress "$TX_RECV" 0.1 >/dev/null
 done
@@ -118,27 +120,27 @@ if ! timeout 60s "$TMP_DIR/miner-sim" \
   exit 1
 fi
 
-echo "[6/6] Verifying CTOR multi-tx blocks (502 & 503), coinbase payouts, empty mempool, dashboard, and Prometheus..."
+echo "[6/6] Verifying CTOR multi-tx blocks (502 & $LEGACY_BLK_H), coinbase payouts, empty mempool, dashboard, and Prometheus..."
 HEIGHT="$(bcli getblockcount)"
 echo "BCHN regtest block count: $HEIGHT"
-if (( HEIGHT < 503 )); then
-  echo "ERROR: expected height >= 503, got $HEIGHT"
+if (( HEIGHT < LEGACY_BLK_H )); then
+  echo "ERROR: expected height >= $LEGACY_BLK_H, got $HEIGHT"
   cat "$TMP_DIR/pool.log"
   exit 1
 fi
 
 POOL_ADDR_NO_PREFIX="${POOL_ADDR#bchreg:}"
-for H_MIN in "502:8" "503:4"; do
+for H_MIN in "502:8" "${LEGACY_BLK_H}:4"; do
   BLK_H="${H_MIN%%:*}"
   MIN_TX="${H_MIN##*:}"
   BLK_HASH="$(bcli getblockhash "$BLK_H")"
   BLK_JSON="$(bcli getblock "$BLK_HASH" 2)"
-  python3 - "$BLK_H" "$MIN_TX" "$POOL_ADDR_NO_PREFIX" <<<"$BLK_JSON" <<'PY'
-import json, sys
+  BLK_JSON="$BLK_JSON" python3 - "$BLK_H" "$MIN_TX" "$POOL_ADDR_NO_PREFIX" <<'PY'
+import json, os, sys
 height = int(sys.argv[1])
 min_tx = int(sys.argv[2])
 addr = sys.argv[3]
-blk = json.load(sys.stdin)
+blk = json.loads(os.environ["BLK_JSON"])
 txs = blk.get("tx", [])
 if len(txs) < min_tx:
     raise SystemExit(f"block {height}: expected >= {min_tx} txs (CTOR/Merkle), got {len(txs)}")
@@ -151,15 +153,15 @@ done
 
 REM_MEMPOOL="$(bcli getmempoolinfo | python3 -c 'import json,sys; print(json.load(sys.stdin)["size"])')"
 if (( REM_MEMPOOL != 0 )); then
-  echo "ERROR: expected mempool empty after mining blocks 502 & 503, got $REM_MEMPOOL txs"
+  echo "ERROR: expected mempool empty after mining blocks 502..$LEGACY_BLK_H, got $REM_MEMPOOL txs"
   exit 1
 fi
 
 STATUS_JSON="$(curl -fsS http://127.0.0.1:8080/api/status)"
 echo "Dashboard /api/status: $STATUS_JSON"
-python3 - <<<"$STATUS_JSON" <<'PY'
-import json, sys
-st = json.load(sys.stdin)
+STATUS_JSON="$STATUS_JSON" python3 - <<'PY'
+import json, os
+st = json.loads(os.environ["STATUS_JSON"])
 if st.get("blocks_found", 0) < 2:
     raise SystemExit(f"expected blocks_found >= 2 across restart in /api/status, got {st.get('blocks_found')}")
 print(f"Verified SQLite restart persistence: blocks_found={st['blocks_found']} total_accepted={st['total_accepted']}")
