@@ -1,0 +1,24 @@
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# SQLite databases
+*.db
+*.db-wal
+*.db-shm
+
+# Build & test artifacts
+bin/
+bch-solo-pool
+bch-solo-pool.exe
+miner-sim
+miner-sim.exe
+loadgen
+loadgen.exe
+coverage.out
+*.prof
+
+# OS files
+.DS_Store
+Thumbs.db
