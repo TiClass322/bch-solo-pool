@@ -182,6 +182,15 @@ func TestBCHNClientSubmitBlockAndSecretRedaction(t *testing.T) {
 	if strings.Contains(err.Error(), "top_secret_rpc_pass") {
 		t.Fatalf("RPC error leaked password: %v", err)
 	}
+
+	malformedURLClient := NewBCHNClient("http://alice:top_secret_rpc_pass@bad host:8332", "alice", "top_secret_rpc_pass", nil)
+	_, err = malformedURLClient.GetBlockchainInfo(context.Background())
+	if err == nil {
+		t.Fatalf("expected request build error for malformed RPC URL")
+	}
+	if strings.Contains(err.Error(), "top_secret_rpc_pass") {
+		t.Fatalf("malformed RPC URL error leaked password: %v", err)
+	}
 }
 
 func TestZMQWatcherReceivesHashBlock(t *testing.T) {

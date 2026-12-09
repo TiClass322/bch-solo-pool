@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sync/atomic"
 	"time"
 )
@@ -131,7 +132,7 @@ func (c *BCHNClient) call(ctx context.Context, client *http.Client, method strin
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, fmt.Errorf("build %s HTTP request: %w", method, err)
+		return nil, fmt.Errorf("build %s HTTP request: %w", method, sanitizeNetError(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.user != "" || c.pass != "" {
@@ -169,6 +170,10 @@ func (c *BCHNClient) call(ctx context.Context, client *http.Client, method strin
 func sanitizeNetError(err error) error {
 	if err == nil {
 		return nil
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		return ue.Err
 	}
 	var unwrapped interface{ Unwrap() error }
 	if errors.As(err, &unwrapped) {

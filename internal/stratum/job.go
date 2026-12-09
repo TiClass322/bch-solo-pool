@@ -370,9 +370,18 @@ func (jm *JobManager) applyTemplate(tpl *rpc.BlockTemplate) (*Job, error) {
 	binary.BigEndian.PutUint32(versionBuf[:], tpl.Version)
 	binary.BigEndian.PutUint32(ntimeBuf[:], tpl.CurTime)
 
-	jobID := fmt.Sprintf("%08x", jm.seq.Add(1))
-
 	jm.mu.Lock()
+	if jm.current != nil && tpl.Height < jm.current.Height && time.Since(jm.current.CreatedAt) < 10*time.Second {
+		cur := jm.current
+		jm.mu.Unlock()
+		jm.logger.Debug("ignoring out-of-order stale block template",
+			"template_height", tpl.Height,
+			"current_height", cur.Height,
+		)
+		return cur, nil
+	}
+
+	jobID := fmt.Sprintf("%08x", jm.seq.Add(1))
 	cleanJobs := jm.lastPrev != "" && jm.lastPrev != tpl.PreviousBlockHash
 	if jm.lastPrev == "" {
 		cleanJobs = true

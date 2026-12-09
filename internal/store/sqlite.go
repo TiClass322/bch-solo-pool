@@ -132,7 +132,8 @@ func buildDSN(path string) string {
 		return "file::memory:?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
 	}
 	slash := filepath.ToSlash(path)
-	return fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)", slash)
+	escaped := strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(slash)
+	return fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)", escaped)
 }
 
 func (s *Store) hydrate(ctx context.Context) error {

@@ -510,3 +510,42 @@ func TestStratumPingSuggestDiffConfigureAndGraceExpiry(t *testing.T) {
 		t.Fatalf("expected expired graceDiff to reset to currentDiff (1e-5), got %v", gotGrace)
 	}
 }
+
+func TestJobManagerIgnoresOutOfOrderLowerHeightTemplate(t *testing.T) {
+	spk, err := bch.DecodeAddressToScriptPubKey("bchreg:qr7fzmep8g7h7ymfxy74lgc0v950j3r295m39d8z59", bch.NetworkRegtest)
+	if err != nil {
+		t.Fatalf("DecodeAddressToScriptPubKey: %v", err)
+	}
+	mock := rpc.NewMockNode(rpc.MockNodeConfig{StartHeight: 501, Bits: 0x207fffff})
+	jm, err := NewJobManager(JobManagerConfig{
+		Node:               mock,
+		PayoutScriptPubKey: spk,
+		PollInterval:       10 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewJobManager: %v", err)
+	}
+
+	tpl1, err := mock.GetBlockTemplate(context.Background(), "")
+	if err != nil {
+		t.Fatalf("GetBlockTemplate 1: %v", err)
+	}
+	mock.InjectNewTip()
+	tpl2, err := mock.GetBlockTemplate(context.Background(), "")
+	if err != nil {
+		t.Fatalf("GetBlockTemplate 2: %v", err)
+	}
+
+	newerJob, err := jm.applyTemplate(tpl2)
+	if err != nil {
+		t.Fatalf("applyTemplate newer: %v", err)
+	}
+	got, err := jm.applyTemplate(tpl1)
+	if err != nil {
+		t.Fatalf("applyTemplate older: %v", err)
+	}
+	if got.ID != newerJob.ID || jm.Current().ID != newerJob.ID || newerJob.IsStale() {
+		t.Fatalf("expected out-of-order older template (height %d) to be ignored; current=%s stale=%v",
+			tpl1.Height, jm.Current().ID, newerJob.IsStale())
+	}
+}

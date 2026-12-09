@@ -1,31 +1,31 @@
-**Language:** **English** | [Русский (Russian Guide)](README.ru.md)
-
 # bch-solo-pool
 
 [![CI](https://github.com/TiClass322/bch-solo-pool/actions/workflows/ci.yml/badge.svg)](https://github.com/TiClass322/bch-solo-pool/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](https://go.dev/)
-[![CGO](https://img.shields.io/badge/CGO-0%20(Pure--Go)-0ac18e)](#architecture)
+[![CGO](https://img.shields.io/badge/CGO-0%20(Pure--Go)-0ac18e)](#english)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A lightweight, pure-Go (`CGO_ENABLED=0`), single-binary **Bitcoin Cash (BCH) Solo Mining Pool** (Stratum v1) built to talk directly to your own pruned Bitcoin Cash Node (`-prune=550`, ~10–15 GB on disk instead of 200+ GB) with **0% pool fees** — if you find a block, the full **3.125 BCH** coinbase reward + fees goes straight to your CashAddr payout address.
-
-> **Reality check:** Solo mining is a statistical lottery (Poisson process), not daily income. Never rent VPS CPU/GPU servers to mine SHA-256 coins — only SHA-256 ASICs (WhatsMiner, Antminer, Bitaxe, NerdQAxe, etc.) have meaningful probability.
+**Language / Язык:** [English](#english) | [Русский](#русский)
 
 ---
 
-## Which Setup Path Should You Choose?
+## English
 
-| Goal | Guide Section | Requirements | Time to Start |
+A lightweight, pure-Go (`CGO_ENABLED=0`), single-binary **Bitcoin Cash (BCH) Solo Mining Pool** (Stratum v1) built to talk directly to your own pruned Bitcoin Cash Node (`-prune=550`, ~10–15 GB on disk instead of 200+ GB) with **0% pool fees** — if your miner finds a block, the full **3.125 BCH** coinbase reward + fees goes straight to your CashAddr payout address.
+
+> **Reality check:** Solo mining is a statistical lottery (Poisson process), not steady daily income. Renting ordinary CPU/GPU VPS servers to mine SHA-256 coins is pointless — only SHA-256 ASICs (WhatsMiner, Antminer, Bitaxe, NerdQAxe, etc.) have meaningful probability.
+
+### Which Setup Path Should You Choose?
+
+| Goal | Section | Requirements | Time to Start |
 |---|---|---|---|
 | **Test locally without a node or ASIC** | [1. 60-Second Demo Mode](#1-60-second-demo-mode-no-node-or-asic-needed) | Go 1.27+ | ~60 sec |
 | **Mine real BCH mainnet on a server / VPS / Linux box** | [2. Production Solo Mining (Docker + Pruned BCHN)](#2-production-solo-mining-docker--pruned-bchn) | Docker + 20 GB disk + 4 GB RAM | ~5 min + IBD sync |
-| **Connect WhatsMiner / Antminer / Bitaxe / NerdQAxe** | [3. Connecting Real Miners](#3-connecting-real-miners) | Running pool + miner on LAN/Internet | ~2 min |
+| **Connect WhatsMiner / Antminer / Bitaxe / NerdQAxe** | [3. Connecting Real Miners](#3-connecting-real-miners) | Running pool + miner | ~2 min |
 | **Run without Docker (Windows / Linux / Raspberry Pi)** | [4. Standalone Binary (No Docker)](#4-standalone-binary-no-docker) | Go 1.27+ (+ BCHN node for mainnet) | ~2 min |
 | **One-click on UmbrelOS** | [`deploy/umbrel/`](deploy/umbrel/README.md) | UmbrelOS + Bitcoin Cash Node app | ~3 min |
 
----
-
-## Architecture
+### Architecture
 
 ```mermaid
 flowchart LR
@@ -64,20 +64,20 @@ flowchart LR
     STORE --> TG
 ```
 
-### BCH-Native Design Choices
+#### BCH-Native Design Choices
 - **Strictly Non-SegWit:** Bitcoin Cash does not use Segregated Witness. `getblocktemplate` sends `"rules": []` (never `"segwit"`), coinbase transactions contain zero witness commitments, canonical transaction ordering (CTOR) is preserved in Merkle branches, and coinbase byte length is padded to `>= 65` bytes to satisfy BCH's May 2023 minimum transaction size rule.
 - **Exact Consensus Primitives:** Full CashAddr (`bitcoincash:`, `bchtest:`, `bchreg:`, P2PKH-20, P2SH-20, P2SH-32) Polymod & Legacy Base58Check decoding, BIP34 minimal CScript height encoding (`OP_1..OP_16` for heights `1..16` + sign-bit padding), Stratum `prevhash` 4-byte word swapping, and exact 256-bit `*big.Int` block target verification.
-- **BIP320 AsicBoost (`version-rolling`):** Negotiates `0x1fffe000` (with `min-bit-count` check) via `mining.configure` and validates incoming `version_bits` strictly inside the negotiated mask for both share verification and full block assembly. Also supports `mining.ping` and `mining.suggest_difficulty`.
+- **BIP320 AsicBoost (`version-rolling`):** Negotiates `0x1fffe000` (with `min-bit-count` validation) via `mining.configure` and enforces negotiated bits in both share verification and full block assembly. Also supports `mining.ping` and `mining.suggest_difficulty`.
 - **Node Chain Safety Check:** On startup in non-demo mode, verifies `getblockchaininfo.chain` matches `BCH_NETWORK` (fail-closed if misconfigured).
-- **Pure-Go Everywhere (`CGO_ENABLED=0`):** Zero C toolchains required — compiles statically for `linux/amd64`, `linux/arm64` (Raspberry Pi / Umbrel), and `windows/amd64` using pure-Go `go-zeromq/zmq4`, `modernc.org/sqlite`, and `prometheus/client_golang`.
+- **Pure-Go Everywhere (`CGO_ENABLED=0`):** Zero C toolchains required — builds statically for `linux/amd64`, `linux/arm64` (Raspberry Pi / Umbrel), and `windows/amd64`.
 
 ---
 
-## 1. 60-Second Demo Mode (No Node or ASIC Needed)
+### 1. 60-Second Demo Mode (No Node or ASIC Needed)
 
-Run the pool with its built-in cryptographic `MockNode` (`regtest` block/target validation) and point the bundled CPU Stratum simulator at it:
+Run the pool with its built-in cryptographic `MockNode` (`regtest` block/target verification) and connect the bundled CPU Stratum simulator:
 
-### Windows (PowerShell 5.1+)
+#### Windows (PowerShell 5.1+)
 > **Why `18080` on Windows?** Windows 11 Hyper-V / WinNAT often reserves TCP port `8080` (`WSAEACCES`), so bind `--web` to `127.0.0.1:18080`.
 
 ```powershell
@@ -88,7 +88,7 @@ go run ./cmd/pool --demo --web 127.0.0.1:18080
 go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
 ```
 
-### Linux / macOS
+#### Linux / macOS
 ```bash
 # Terminal 1: start the pool in demo mode
 go run ./cmd/pool --demo
@@ -104,21 +104,21 @@ Open in your browser:
 
 ---
 
-## 2. Production Solo Mining (Docker + Pruned BCHN)
+### 2. Production Solo Mining (Docker + Pruned BCHN)
 
 Runs an official `uphold/bitcoin-cash-node` container in pruned mode (`-prune=550`, ~10–15 GB disk) alongside `bch-solo-pool`.
 
-### Step 1: Clone & Create `.env`
+#### Step 1: Clone & Create `.env`
 ```bash
 git clone https://github.com/TiClass322/bch-solo-pool.git
 cd bch-solo-pool
 cp .env.example .env
 ```
 
-Edit `.env` carefully before starting:
+Edit `.env` before starting:
 ```ini
 BCH_NETWORK=mainnet
-# Replace with YOUR real Bitcoin Cash wallet address (e.g. Electron Cash, Selene, Paytaca, hardware wallet):
+# Replace with YOUR real Bitcoin Cash wallet address (Electron Cash, Selene, Paytaca, hardware wallet):
 PAYOUT_ADDRESS=bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a
 
 # Choose strong unique credentials (letters/numbers only, no # or spaces):
@@ -130,10 +130,10 @@ WEB_PORT=8080
 METRICS_PORT=9090
 ```
 
-> **Never use the placeholder address from `--demo` (`bchreg:...`) on mainnet** — the pool validates the address prefix and refuses to start if it does not match `BCH_NETWORK`.
+> **Never use a `bchreg:` placeholder address on mainnet** — the pool validates address prefixes and refuses to start if mismatched.
 
-### Step 2: Start BCHN + Pool
-Always pass `--env-file .env` because the Compose file lives under `deploy/`:
+#### Step 2: Start BCHN + Pool
+Always pass `--env-file .env` because the Compose file lives in `deploy/`:
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
 ```
@@ -142,66 +142,62 @@ Optional: include Prometheus scraping on `127.0.0.1:9091`:
 docker compose --env-file .env -f deploy/docker-compose.yml --profile monitoring up -d --build
 ```
 
-### Step 3: Wait for BCHN Initial Block Download (IBD)
-While BCHN is syncing headers and blocks, its RPC healthcheck may wait or `getblocktemplate` will report `"Bitcoin Cash Node is downloading blocks..."` until sync catches up (takes several hours on first run, using ~10–15 GB disk due to `-prune=550`).
+#### Step 3: Wait for BCHN Initial Block Download (IBD)
+While BCHN syncs headers and blocks (~10–15 GB disk with `-prune=550`), `getblocktemplate` reports `"Bitcoin Cash Node is downloading blocks..."` until sync finishes.
 
-Check BCHN sync progress anytime:
+Check sync progress anytime:
 ```bash
 source .env
 docker exec bch-node bitcoin-cli -rpcuser="$BCHN_RPC_USER" -rpcpassword="$BCHN_RPC_PASS" getblockchaininfo
 ```
-Look at `"verificationprogress"` (`1.0` / `0.9999+` = fully synced) and `"initialblockdownload": false`.
+Wait until `"verificationprogress"` approaches `0.9999+` / `1` and `"initialblockdownload": false`.
 
 Check pool logs:
 ```bash
 docker compose --env-file .env -f deploy/docker-compose.yml logs -f bch-solo-pool
 ```
-Once synced, you will see `new block template height=...` and `Stratum v1 server listening addr=[::]:3333`.
+Once ready, logs show `new block template height=...` and `Stratum v1 server listening addr=[::]:3333`.
 
-### Step 4: Access the Web Dashboard Safely
-By default `deploy/docker-compose.yml` binds the dashboard to `127.0.0.1:8080` so your telemetry stays private.
-If your pool runs on a remote VPS, open it via an SSH tunnel from your local PC:
+#### Step 4: Open the Dashboard Safely via SSH Tunnel
+`deploy/docker-compose.yml` binds the dashboard to `127.0.0.1:8080` so telemetry stays private. On a remote VPS, open it via SSH port forwarding:
 ```bash
 ssh -N -L 18080:127.0.0.1:8080 user@YOUR_SERVER_IP
 ```
-Then open `http://127.0.0.1:18080` in your local browser.
+Then visit `http://127.0.0.1:18080` in your local browser.
 
 ---
 
-## 3. Connecting Real Miners
+### 3. Connecting Real Miners
 
-Supports **WhatsMiner**, **Antminer**, **Bitaxe**, **NerdQAxe**, **Avalon**, **cgminer**, **bfgminer**, and any standard Stratum v1 miner (with or without BIP320 `version-rolling` AsicBoost).
+Compatible with **WhatsMiner**, **Antminer**, **Bitaxe**, **NerdQAxe**, **Avalon**, `cgminer`, and `bfgminer` (Stratum v1 + optional BIP320 AsicBoost):
 
 | Field in Miner Web UI | What to Enter | Notes |
 |---|---|---|
-| **Pool / URL** | `stratum+tcp://<POOL_IP>:3333` | On LAN: server local IP (e.g. `192.168.1.50`). On VPS: server public IP. Open TCP port `3333` in firewall (`ufw allow 3333/tcp`). |
-| **Worker / User** | `whatsminer-01` (or `rig1`) | Any readable worker name (max 64 ASCII chars). Payout still goes to `PAYOUT_ADDRESS`! |
-| **Password** | `x` | Required by some firmwares, not used for auth. |
+| **Pool / URL** | `stratum+tcp://<POOL_IP>:3333` | LAN: server local IP (e.g. `192.168.1.50`). VPS: public IP (allow TCP port `3333` in firewall, e.g. `ufw allow 3333/tcp`). |
+| **Worker / User** | `whatsminer-01` (or `rig1`) | Display name up to 64 ASCII chars. Rewards always go to `PAYOUT_ADDRESS`. |
+| **Password** | `x` | Required by most firmwares, not used for auth. |
 
-### Recommended Starting Difficulty (`INITIAL_DIFF`)
-The pool runs automatic **VarDiff** (targets 1 share every ~10 seconds, retargeting every 6 shares), so any device adjusts automatically within a minute. Setting a good starting `INITIAL_DIFF` prevents a brief share flood right after connect:
+#### Recommended Starting Difficulty (`INITIAL_DIFF`)
+Automatic **VarDiff** targets 1 share every ~10 seconds (retargeting every 6 shares), so any device adapts within a minute. Setting a matching `INITIAL_DIFF` prevents an initial share spike on connect:
 
 | Hardware Class | Approx. Hashrate | Recommended `INITIAL_DIFF` |
 |---|---|---|
 | NerdMiner / ESP32 | ~50–300 kH/s | `0.0001` |
 | Bitaxe (Ultra / Supra / Gamma) | 0.5–1.5 TH/s | `512` |
 | NerdQAxe++ | 4–6 TH/s | `2048` |
-| Big ASIC (WhatsMiner / Antminer S19/S21) | 80–200 TH/s | `16384` |
+| Large ASIC (WhatsMiner / Antminer S19/S21) | 80–200 TH/s | `16384` |
 
-### Restrict Stratum Access to Your Own IP (Recommended)
-If you run on a public VPS, set `ALLOW_CIDRS` in `.env` so random bots and scanners cannot even connect to port `3333`:
+#### Restrict Public Port `3333` with `ALLOW_CIDRS`
+On a public VPS, restrict Stratum connections to your own farm/home IP:
 ```ini
-# Example: allow your home/farm static IP + LAN
 ALLOW_CIDRS=203.0.113.45/32,192.168.1.0/24
 ```
 
 ---
 
-## 4. Standalone Binary (No Docker)
+### 4. Standalone Binary (No Docker)
 
-If you already run a Bitcoin Cash Node (`bitcoind`) locally or on another machine on your LAN:
-
-1. Ensure your `bitcoin.conf` on BCHN includes:
+1. Configure `bitcoin.conf` on your BCHN node:
    ```ini
    server=1
    prune=550
@@ -212,7 +208,7 @@ If you already run a Bitcoin Cash Node (`bitcoind`) locally or on another machin
    rpcallowip=127.0.0.1
    zmqpubhashblock=tcp://127.0.0.1:28332
    ```
-2. Build the static binary (`CGO_ENABLED=0`, no C compiler needed):
+2. Build the static binary (`CGO_ENABLED=0`):
    ```bash
    # Linux / macOS:
    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bch-solo-pool ./cmd/pool
@@ -223,7 +219,7 @@ If you already run a Bitcoin Cash Node (`bitcoind`) locally or on another machin
    $env:CGO_ENABLED="0"; go build -trimpath -ldflags="-s -w" -o bch-solo-pool.exe ./cmd/pool
    .\bch-solo-pool.exe --help
    ```
-3. Run against BCHN:
+3. Run:
    ```bash
    ./bch-solo-pool \
      --network mainnet \
@@ -238,25 +234,18 @@ If you already run a Bitcoin Cash Node (`bitcoind`) locally or on another machin
 
 ---
 
-## 5. Optional Telegram Alerts
+### 5. Optional Telegram Alerts
 
-Get instant alerts when a **Solo Block is found** (never debounced) and periodic **New All-Time Best Share** notifications (5-minute cooldown):
-
-1. Open `@BotFather` in Telegram → send `/newbot` → copy the **Bot Token** (`123456:ABC-...`).
-2. Send at least one message (`/start`) to your new bot.
-3. Get your numeric Chat ID from `@userinfobot` (or `https://api.telegram.org/bot<TOKEN>/getUpdates`).
-4. Set in `.env`:
-   ```ini
-   TELEGRAM_BOT_TOKEN=123456:ABC-DEF...
-   TELEGRAM_CHAT_ID=123456789
-   ```
-5. Restart the pool — logs will show `Telegram alerts enabled`. Tokens are always masked in logs.
+1. Open `@BotFather` in Telegram → `/newbot` → copy the **Bot Token**.
+2. Open your new bot and send `/start`.
+3. Get your numeric **Chat ID** via `@userinfobot`.
+4. Add both to `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) and restart the pool. Block-found alerts fire immediately; best-share alerts debounce at 5 minutes.
 
 ---
 
-## 6. Measured Performance & Resource Footprint
+### 6. Performance, Load Benchmark & E2E Verification
 
-Measured on Windows 11 (`go1.27.0`, 100 concurrent virtual Stratum miners, SQLite WAL + RingBuffer + SSE + Prometheus + `--pprof` active):
+Measured on Windows 11 (`go1.27.0`, 100 concurrent virtual Stratum miners, SQLite WAL + RingBuffer + SSE + Prometheus + `--pprof`):
 
 | Metric | Measured Value |
 |---|---|
@@ -266,44 +255,24 @@ Measured on Windows 11 (`go1.27.0`, 100 concurrent virtual Stratum miners, SQLit
 | Resident Memory (`process_resident_memory_bytes`) | `~21.7 MB` RSS (`~2.05 MB` Go heap, `23` goroutines) |
 | GBT RPC Latency (`bchpool_gbt_latency_seconds`) | `< 5 ms` (`~23 µs` mean on local MockNode) |
 
-### Run Your Own Load Benchmark (`cmd/loadgen` + `pprof`)
 ```powershell
-# Terminal 1: raise per-IP localhost limits and set low share diff for localhost loadgen
+# Load benchmark (localhost limits raised for loadgen):
 go run ./cmd/pool --demo --web 127.0.0.1:18080 --diff 1e-7 --max-conns 1000 --submit-rate 5000 --pprof 127.0.0.1:6060
-
-# Terminal 2: simulate 500 concurrent Stratum v1 miners and emit a Markdown table
 go run ./cmd/loadgen --target 127.0.0.1:3333 --workers 500 --duration 20s --rate-per-worker 2 --markdown
-```
 
----
-
-## 7. Real BCHN `regtest` E2E Verification & Tests
-
-Run unit + race detector tests locally:
-```powershell
+# Unit & race tests:
 go vet ./...
 go test -count=1 -v -race ./...
 ```
 
-Run the real Bitcoin Cash Node Docker `regtest` end-to-end test (spins up `uphold/bitcoin-cash-node -regtest`, activates BIP34 at height 501, mines 2 real blocks via Stratum v1 + BIP320 AsicBoost, verifies coinbase payout via `bitcoin-cli getblock`):
+Real BCHN `-regtest` Docker end-to-end test (mines 501 blocks + 2 real Stratum blocks + verifies coinbase payout via `bitcoin-cli`):
 ```bash
 bash scripts/regtest_e2e.sh
 ```
 
 ---
 
-## 8. Security & Anti-Flood Protections
-
-| Layer | Mechanism |
-|---|---|
-| Stratum TCP (`:3333`) | `MaxLineBytes = 4096` bounded reader (Slowloris/OOM defense), `5m` read deadlines, per-IP connection cap, Token Bucket submit rate limiter, strike-based temporary IP bans, optional CIDR allowlist (`ALLOW_CIDRS`). |
-| Share & Block Validation | Strict hex checks, BIP320 mask + `min-bit-count` enforcement, per-job duplicate share set, `ntime` bounds, expiring VarDiff grace window, `WorkerDiff` clamped to `NetworkDiff`, exact `big.Int` block target check. |
-| Dashboard HTTP (`:8080`) | Strict CSP (`default-src 'self'`, zero `'unsafe-inline'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, zero `innerHTML` in JS, SSE event throttling + max 64 clients. |
-| Secrets & `pprof` | `.env` gitignored; RPC passwords, embedded RPC URL passwords, and Telegram tokens redacted in `RedactedString()` and stripped from errors; `pprof` disabled by default and isolated from `http.DefaultServeMux`. |
-
----
-
-## 9. Configuration Reference
+### 7. Security & Configuration Reference
 
 | Env Variable | CLI Flag | Default | Description |
 |---|---|---|---|
@@ -322,24 +291,267 @@ bash scripts/regtest_e2e.sh
 | `MAX_CONNS_PER_IP` | `--max-conns` | `16` | Max concurrent Stratum sockets per IP |
 | `SUBMIT_RATE_PER_SEC` | `--submit-rate` | `10` | Per-IP Token Bucket `mining.submit` rate/sec |
 | `ALLOW_CIDRS` | `--allow-cidrs` | *(empty = all)* | Comma-separated CIDR allowlist |
-| `TELEGRAM_BOT_TOKEN` / `CHAT_ID` | — | *(optional)* | Enable instant block & debounced best-share alerts |
-| `WEB_PORT` / `METRICS_PORT` | — *(Compose only)* | `8080` / `9090` | Host port bindings for `deploy/docker-compose.yml` |
+| `TELEGRAM_BOT_TOKEN` / `CHAT_ID` | — | *(optional)* | Block & debounced best-share alerts |
+| `WEB_PORT` / `METRICS_PORT` | — *(Compose only)* | `8080` / `9090` | Host port bindings in `deploy/docker-compose.yml` |
+
+#### Troubleshooting
+- **Windows port `8080` `access permissions` (`WSAEACCES`):** Use `--web 127.0.0.1:18080` or set `WEB_PORT=18080` in `.env`.
+- **`BCHN network mismatch`:** Align `BCH_NETWORK` and `PAYOUT_ADDRESS` with your node (`main` / `test4` / `chipnet` / `regtest`).
+- **`downloading blocks`:** Wait for BCHN IBD (`getblockchaininfo` → `verificationprogress ~ 1.0`).
+- **`connection rejected by guard`:** Add your miner's IP/subnet to `ALLOW_CIDRS` or raise `MAX_CONNS_PER_IP` / `SUBMIT_RATE_PER_SEC` behind NAT.
 
 ---
 
-## 10. Troubleshooting
+[↑ Back to top / К выбору языка](#bch-solo-pool)
 
-- **Windows `bind: An attempt was made to access a socket in a way forbidden by its access permissions` on port `8080`:**  
-  Port `8080` is reserved by Windows WinNAT/Hyper-V. Run with `--web 127.0.0.1:18080` (CLI) or set `WEB_PORT=18080` in `.env` (Docker Compose).
-- **`BCHN network mismatch` on startup:**  
-  `BCH_NETWORK` does not match the chain your BCHN node is running (e.g., node is `main`, pool set to `regtest`). Match both `BCH_NETWORK` and `PAYOUT_ADDRESS` to the node's chain.
-- **`initial getblocktemplate failed ... downloading blocks`:**  
-  Your BCHN node is still completing Initial Block Download (IBD). Wait until `verificationprogress` reaches `~1.0` (`getblockchaininfo`).
-- **Miner connects and immediately gets disconnected / banned (`connection rejected by guard`):**  
-  Check `ALLOW_CIDRS` (must include miner's public/LAN IP), or if many devices are behind one NAT router, increase `MAX_CONNS_PER_IP` and `SUBMIT_RATE_PER_SEC`.
+## Русский
+
+Лёгкий **соло-пул для Bitcoin Cash (BCH)** на чистом Go (`CGO_ENABLED=0`, один статический бинарник, протокол Stratum v1). Работает напрямую с вашей собственной обрезанной нодой **Bitcoin Cash Node** (`-prune=550` — около **10–15 ГБ** на диске вместо 200+ ГБ) с **комиссией 0%**: если ваш майнер находит блок, вся награда (**3.125 BCH** + комиссии транзакций) целиком уходит сразу на ваш CashAddr-адрес.
+
+> **Важно понимать:** соло-майнинг — это чистая математическая лотерея (пуассоновский процесс), а не стабильный ежедневный доход. Арендовать обычные VPS/серверы без ASIC бессмысленно — на CPU/GPU вероятность найти блок SHA-256 практически нулевая. Пул предназначен для подключения реальных SHA-256 ASIC-майнеров (WhatsMiner, Antminer, Bitaxe, NerdQAxe и др.).
+
+### Какой сценарий выбрать?
+
+| Ваша задача | Раздел инструкции | Что нужно | Время запуска |
+|---|---|---|---|
+| **Посмотреть и протестировать локально за 1 минуту** | [1. Быстрый демо-режим (`--demo`)](#1-быстрый-демо-режим-за-1-минуту-без-ноды-и-asic) | Только Go 1.27+ | ~1 минута |
+| **Боевой запуск в майнет (Docker + обрезанная нода BCHN)** | [2. Продакшн-запуск: Docker + обрезанная нода BCHN](#2-продакшн-запуск-docker--обрезанная-нода-bchn) | Docker + 20 ГБ диска + 4 ГБ RAM | ~5 мин + синхронизация ноды |
+| **Подключить WhatsMiner / Antminer / Bitaxe / NerdQAxe** | [3. Подключение реальных майнеров](#3-подключение-реальных-майнеров) | Запущенный пул + майнер | ~2 минуты |
+| **Запуск без Docker (Windows / Linux / Raspberry Pi)** | [4. Запуск без Docker (отдельный бинарник)](#4-запуск-без-docker-отдельный-бинарник) | Go 1.27+ (+ нода BCHN для mainnet) | ~2 минуты |
+| **Установка в 1 клик на UmbrelOS** | [`deploy/umbrel/`](deploy/umbrel/README.md) | UmbrelOS + нода Bitcoin Cash | ~3 минуты |
+
+### Архитектура
+
+- **Строго без SegWit:** в Bitcoin Cash нет Segregated Witness. Запрос `getblocktemplate` передаёт `"rules": []`, в coinbase нет witness commitment, сохраняется канонический порядок транзакций **CTOR**, а coinbase автоматически дополняется минимум до **65 байт** (правило BCH от мая 2023 года).
+- **Точная криптография и адресация:** полная проверка CashAddr (`bitcoincash:`, `bchtest:`, `bchreg:`, P2PKH-20, P2SH-20, P2SH-32) через Polymod и Legacy Base58Check, минимальная кодировка высоты блока BIP34 (`OP_1..OP_16` для `1..16` + знаковый байт `0x00`), Stratum-перестановка `prevhash` и точное сравнение 256-битного таргета через `*big.Int`.
+- **BIP320 AsicBoost (`version-rolling`):** согласование маски `0x1fffe000` (с проверкой `min-bit-count`), валидация `version_bits` и при проверке шар, и при сборке блока. Также поддержаны `mining.ping` и `mining.suggest_difficulty`.
+- **Защита от перепутанной сети:** при подключении к реальной ноде BCHN пул проверяет, что `getblockchaininfo.chain` совпадает с `BCH_NETWORK`.
+- **Ноль C-зависимостей (`CGO_ENABLED=0`):** статическая сборка без GCC под `linux/amd64`, `linux/arm64` (Raspberry Pi / Umbrel) и `windows/amd64`.
 
 ---
 
-## License
+### 1. Быстрый демо-режим за 1 минуту (без ноды и ASIC)
+
+Встроенный режим `--demo` поднимает криптографическую `MockNode` (правила `regtest`) и позволяет сразу увидеть работу пула, дашборда и нахождение тестовых блоков с помощью CPU-симулятора.
+
+#### Windows (PowerShell 5.1+)
+> **Почему порт `18080` на Windows?** В Windows 11 порт `8080` часто зарезервирован системой (Hyper-V / WinNAT), что вызывает ошибку `access permissions` (`WSAEACCES`). Используйте `--web 127.0.0.1:18080`.
+
+```powershell
+# Терминал 1: запуск пула в демо-режиме
+go run ./cmd/pool --demo --web 127.0.0.1:18080
+
+# Терминал 2: запуск CPU-симулятора Stratum v1 (найдёт первые демо-блоки за несколько секунд)
+go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
+```
+
+#### Linux / macOS
+```bash
+# Терминал 1: запуск пула в демо-режиме
+go run ./cmd/pool --demo
+
+# Терминал 2: подключение CPU-симулятора
+go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
+```
+
+Откройте в браузере:
+- **Живой SSE-дашборд:** `http://127.0.0.1:18080` (Windows) или `http://127.0.0.1:8080` (Linux/macOS)
+- **JSON API статуса:** `http://127.0.0.1:18080/api/status`
+- **Метрики Prometheus:** `http://127.0.0.1:9090/metrics`
+
+---
+
+### 2. Продакшн-запуск: Docker + обрезанная нода BCHN
+
+Самый надёжный способ для реального соло-майнинга: Docker Compose автоматически поднимет официальную ноду `uphold/bitcoin-cash-node` с `-prune=550` (займёт ~10–15 ГБ диска после синхронизации) и сам `bch-solo-pool`.
+
+#### Шаг 1: Скачайте репозиторий и создайте файл `.env`
+```bash
+git clone https://github.com/TiClass322/bch-solo-pool.git
+cd bch-solo-pool
+cp .env.example .env
+```
+
+Откройте `.env` в редакторе (например, `nano .env`) и обязательно поменяйте:
+```ini
+BCH_NETWORK=mainnet
+# Укажите ВАШ настоящий адрес кошелька Bitcoin Cash (Electron Cash, Paytaca, Selene, аппаратный кошелёк):
+PAYOUT_ADDRESS=bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a
+
+# Придумайте надёжный логин и пароль для связи пула с нодой (без пробелов и символа #):
+BCHN_RPC_USER=bchsolo_rpc
+BCHN_RPC_PASS=super_long_random_password_12345
+
+# Порты для веб-панели и Prometheus (открыты только на 127.0.0.1)
+WEB_PORT=8080
+METRICS_PORT=9090
+```
+
+> **Никогда не оставляйте тестовый адрес `bchreg:...` для `mainnet`!** Пул проверит формат адреса при старте и сразу остановится с ошибкой, если адрес не от нужной сети.
+
+#### Шаг 2: Запустите ноду и пул
+Обязательно указывайте `--env-file .env`, так как compose-файл лежит в папке `deploy/`:
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
+```
+Если хотите также поднять Prometheus на `127.0.0.1:9091`:
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml --profile monitoring up -d --build
+```
+
+#### Шаг 3: Дождитесь синхронизации ноды BCHN (IBD)
+При первом запуске нода должна скачать и проверить цепочку блоков (в режиме `-prune=550` старые блоки удаляются на лету, остаётся ~10–15 ГБ). Пока идёт синхронизация, пул ждёт готовности ноды (`getblocktemplate` работает только после синхронизации).
+
+Проверить прогресс синхронизации ноды:
+```bash
+source .env
+docker exec bch-node bitcoin-cli -rpcuser="$BCHN_RPC_USER" -rpcpassword="$BCHN_RPC_PASS" getblockchaininfo
+```
+Смотрите поля `"verificationprogress"` (должно дойти до `0.9999+` / `1`) и `"initialblockdownload": false`.
+
+Посмотреть логи пула:
+```bash
+docker compose --env-file .env -f deploy/docker-compose.yml logs -f bch-solo-pool
+```
+Когда нода синхронизируется, в логах появятся строки `new block template height=...` и `Stratum v1 server listening addr=[::]:3333`.
+
+#### Шаг 4: Как безопасно открыть веб-дашборд с VPS
+Веб-интерфейс специально привязан к `127.0.0.1:8080`, чтобы никто посторонний из интернета не смотрел вашу статистику.
+Если пул стоит на удалённом сервере, пробросьте порт к себе на компьютер по SSH:
+```bash
+ssh -N -L 18080:127.0.0.1:8080 user@IP_ВАШЕГО_СЕРВЕРА
+```
+После этого откройте в браузере на своём ПК: `http://127.0.0.1:18080`.
+
+---
+
+### 3. Подключение реальных майнеров
+
+Пул протестирован на совместимость со стандартным Stratum v1 и BIP320 AsicBoost: **WhatsMiner**, **Antminer**, **Bitaxe**, **NerdQAxe**, **Avalon**, `cgminer`, `bfgminer`.
+
+Что прописать в веб-интерфейсе майнера (раздел **Pool 1** / **Miner Configuration**):
+
+| Поле в настройках ASIC | Что вводить | Пояснение |
+|---|---|---|
+| **Pool URL** | `stratum+tcp://<IP_ПУЛА>:3333` | Если пул в домашней сети — локальный IP ПК/Raspberry Pi (например, `192.168.1.50`). Если на VPS — внешний IP сервера. Откройте порт `3333/tcp` в фаерволе (`ufw allow 3333/tcp`). |
+| **Worker / User** | `whatsminer-01` (или любое имя) | Имя воркера для статистики (до 64 символов). Выплата всё равно идёт на `PAYOUT_ADDRESS` из настроек пула! |
+| **Password** | `x` | Обязательно заполните `x` (многие прошивки не принимают пустой пароль). |
+
+#### Какую начальную сложность (`INITIAL_DIFF`) выбрать?
+В пуле работает автоматический **VarDiff** (подстраивает сложность каждые 6 шар под темп ~1 шара в 10 секунд), так что через минуту майнер сам выйдет на оптимальную сложность. Чтобы избежать всплеска шар в первую секунду, задайте стартовую `INITIAL_DIFF` в `.env`:
+
+| Устройство | Примерный хешрейт | Рекомендуемый `INITIAL_DIFF` |
+|---|---|---|
+| NerdMiner / ESP32 | ~50–300 kH/s | `0.0001` |
+| Bitaxe (Ultra / Supra / Gamma) | 0.5–1.5 TH/s | `512` |
+| NerdQAxe++ | 4–6 TH/s | `2048` |
+| Большой ASIC (WhatsMiner / Antminer S19/S21) | 80–200 TH/s | `16384` |
+
+#### Защита публичного порта Stratum через `ALLOW_CIDRS`
+Если пул работает на публичном VPS, укажите в `.env` только ваш белый домашний IP (или подсеть фермы), чтобы отсекать сканеры:
+```ini
+ALLOW_CIDRS=203.0.113.45/32,192.168.1.0/24
+```
+
+---
+
+### 4. Запуск без Docker (отдельный бинарник)
+
+1. Убедитесь, что в вашем `bitcoin.conf` на ноде BCHN включены RPC и ZMQ:
+   ```ini
+   server=1
+   prune=550
+   txindex=0
+   rpcuser=bchsolo
+   rpcpassword=your_strong_password
+   rpcbind=127.0.0.1
+   rpcallowip=127.0.0.1
+   zmqpubhashblock=tcp://127.0.0.1:28332
+   ```
+2. Соберите статический бинарник (`CGO_ENABLED=0`, без C-компилятора):
+   ```bash
+   # Linux / macOS:
+   CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bch-solo-pool ./cmd/pool
+   ./bch-solo-pool --help
+   ```
+   ```powershell
+   # Windows PowerShell:
+   $env:CGO_ENABLED="0"; go build -trimpath -ldflags="-s -w" -o bch-solo-pool.exe ./cmd/pool
+   .\bch-solo-pool.exe --help
+   ```
+3. Запустите пул:
+   ```bash
+   ./bch-solo-pool \
+     --network mainnet \
+     --payout "bitcoincash:q..." \
+     --rpc-url "http://127.0.0.1:8332" \
+     --rpc-user "bchsolo" \
+     --rpc-pass "your_strong_password" \
+     --zmq "tcp://127.0.0.1:28332" \
+     --stratum "0.0.0.0:3333" \
+     --web "127.0.0.1:8080"
+   ```
+
+---
+
+### 5. Настройка уведомлений в Telegram (по желанию)
+
+1. Напишите боту `@BotFather` в Telegram → команда `/newbot` → сохраните токен (`123456:ABC-...`).
+2. Зайдите в своего нового бота и нажмите **Start** (`/start`).
+3. Узнайте свой числовой `Chat ID` через `@userinfobot`.
+4. Пропишите `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID` в `.env` и перезапустите пул. Уведомление о найденном блоке уходит мгновенно; уведомления о лучшей шаре ограничены интервалом 5 минут.
+
+---
+
+### 6. Нагрузочный тест и E2E-проверка
+
+```powershell
+# Нагрузочный тест (повышаем антифлуд-лимиты для localhost + включаем pprof):
+go run ./cmd/pool --demo --web 127.0.0.1:18080 --diff 1e-7 --max-conns 1000 --submit-rate 5000 --pprof 127.0.0.1:6060
+go run ./cmd/loadgen --target 127.0.0.1:3333 --workers 500 --duration 20s --rate-per-worker 2 --markdown
+
+# Статический анализ и тесты с детектором гонок:
+go vet ./...
+go test -count=1 -v -race ./...
+```
+
+Полный E2E-тест на Linux с настоящим контейнером `uphold/bitcoin-cash-node` (`-regtest`):
+```bash
+bash scripts/regtest_e2e.sh
+```
+
+---
+
+### 7. Справочник настроек и частые проблемы (FAQ)
+
+| Переменная `.env` | Флаг CLI | По умолчанию | Описание |
+|---|---|---|---|
+| `BCH_NETWORK` | `--network` | `mainnet` (`regtest` в `--demo`) | `mainnet` \| `testnet4` \| `chipnet` \| `regtest` |
+| `PAYOUT_ADDRESS` | `--payout` | *(обязательно)* | CashAddr или Legacy Base58Check адрес выплаты |
+| `STRATUM_LISTEN` | `--stratum` | `0.0.0.0:3333` | Адрес TCP-сервера Stratum v1 |
+| `WEB_LISTEN` | `--web` | `127.0.0.1:8080` | Адрес веб-дашборда и SSE |
+| `METRICS_LISTEN` | `--metrics` | `127.0.0.1:9090` | Адрес метрик Prometheus `/metrics` |
+| `PPROF_LISTEN` | `--pprof` | *(выключен)* | Изолированный HTTP-сервер профилирования `pprof` |
+| `BCHN_RPC_URL` | `--rpc-url` | *(обязательно без `--demo`)* | URL JSON-RPC ноды BCHN |
+| `BCHN_RPC_USER` / `PASS` | `--rpc-user` / `--rpc-pass` | *(пусто)* | Логин и пароль RPC ноды BCHN |
+| `BCHN_ZMQ_HASHBLOCK` | `--zmq` | *(опционально)* | ZMQ-поток новых блоков (`tcp://host:28332`) |
+| `SQLITE_PATH` | `--sqlite` | `./bch-solo-pool.db` | Путь к базе SQLite (режим WAL) |
+| `COINBASE_TAG` | `--tag` | `/bch-solo-pool/` | Подпись в `scriptSig` найденного блока (до 32 байт) |
+| `INITIAL_DIFF` | `--diff` | `1` | Начальная сложность шар |
+| `MAX_CONNS_PER_IP` | `--max-conns` | `16` | Макс. одновременных подключений с одного IP |
+| `SUBMIT_RATE_PER_SEC` | `--submit-rate` | `10` | Лимит `mining.submit` в секунду с одного IP |
+| `ALLOW_CIDRS` | `--allow-cidrs` | *(пусто = все)* | Белый список подсетей/IP через запятую |
+| `TELEGRAM_BOT_TOKEN` / `CHAT_ID` | — | *(опционально)* | Токен бота и ID чата для уведомлений |
+| `WEB_PORT` / `METRICS_PORT` | — *(только Compose)* | `8080` / `9090` | Порты на хосте в `deploy/docker-compose.yml` |
+
+#### Частые проблемы
+- **На Windows ошибка `access permissions` (`WSAEACCES`) на порту `8080`:** укажите `--web 127.0.0.1:18080` или `WEB_PORT=18080` в `.env`.
+- **`BCHN network mismatch` при запуске:** сеть ноды BCHN не совпадает с `BCH_NETWORK` и `PAYOUT_ADDRESS`.
+- **`initial getblocktemplate failed ... downloading blocks`:** нода BCHN ещё синхронизируется с сетью (`verificationprogress` в `getblockchaininfo`).
+- **`connection rejected by guard`:** добавьте IP фермы в `ALLOW_CIDRS` или увеличьте `MAX_CONNS_PER_IP` / `SUBMIT_RATE_PER_SEC`, если за одним NAT стоит много ASIC.
+
+---
+
+## License / Лицензия
 
 [MIT](LICENSE)

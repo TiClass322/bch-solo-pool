@@ -34,6 +34,7 @@
 
   function formatDuration(sec) {
     if (!sec || sec <= 0 || !Number.isFinite(sec)) return "—";
+    if (sec < 1) return "<1s";
     if (sec < 60) return Math.round(sec) + "s";
     if (sec < 3600) return Math.round(sec / 60) + "m";
     if (sec < 86400) return (sec / 3600).toFixed(1) + "h";

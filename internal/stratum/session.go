@@ -505,7 +505,10 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 	if bch.MeetsTarget(hdrHash, job.Target) {
 		blockHashHex := bch.HashToDisplayHex(hdrHash)
 		rawBlock := bch.SerializeFullBlock(hdr, coinbase, job.RawTxs)
-		if err := s.server.cfg.NodeClient.SubmitBlock(ctx, hex.EncodeToString(rawBlock)); err != nil {
+		submitCtx, cancelSubmit := context.WithTimeout(context.Background(), 15*time.Second)
+		err := s.server.cfg.NodeClient.SubmitBlock(submitCtx, hex.EncodeToString(rawBlock))
+		cancelSubmit()
+		if err != nil {
 			s.server.cfg.Logger.Error("FOUND BLOCK BUT SUBMITBLOCK FAILED",
 				slog.Int64("height", job.Height),
 				slog.String("hash", blockHashHex),

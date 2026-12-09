@@ -161,8 +161,8 @@ func (t *Telegram) send(ctx context.Context, text string) error {
 	}
 	defer resp.Body.Close()
 
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("telegram API HTTP status %d", resp.StatusCode)
 	}
 	return nil
