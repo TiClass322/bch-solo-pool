@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	httppprof "net/http/pprof"
 	"os"
 	"os/signal"
 	"sync"
@@ -222,9 +223,15 @@ func main() {
 		promMetrics.UpdateGauges(snap.Hashrate1m, snap.Hashrate5m, snap.Hashrate1h, snap.Hashrate24h, 0, 0, 0, 0)
 	}
 
+	burst := cfg.SubmitRatePerSec * 3
+	if burst < 30.0 {
+		burst = 30.0
+	}
 	connGuard := guard.New(guard.Config{
-		MaxConnsPerIP: cfg.MaxConnsPerIP,
-		AllowCIDRs:    cfg.AllowCIDRs,
+		MaxConnsPerIP:    cfg.MaxConnsPerIP,
+		SubmitRatePerSec: cfg.SubmitRatePerSec,
+		SubmitBurst:      burst,
+		AllowCIDRs:       cfg.AllowCIDRs,
 	})
 	tg := notify.NewTelegram(notify.TelegramConfig{
 		BotToken: cfg.TelegramBotToken,
@@ -432,6 +439,45 @@ func main() {
 			defer wg.Done()
 			if err := mSrv.Serve(mLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				logger.Error("metrics server failed", "err", err)
+				stop()
+			}
+		}()
+	}
+
+	// Optional isolated pprof server (never attached to http.DefaultServeMux)
+	if cfg.PprofListen != "" {
+		pLn, err := net.Listen("tcp", cfg.PprofListen)
+		if err != nil {
+			logger.Error("failed to bind pprof port", "addr", cfg.PprofListen, "err", err)
+			stop()
+			wg.Wait()
+			_ = st.Close()
+			os.Exit(1)
+		}
+		pMux := http.NewServeMux()
+		pMux.HandleFunc("/debug/pprof/", httppprof.Index)
+		pMux.HandleFunc("/debug/pprof/cmdline", httppprof.Cmdline)
+		pMux.HandleFunc("/debug/pprof/profile", httppprof.Profile)
+		pMux.HandleFunc("/debug/pprof/symbol", httppprof.Symbol)
+		pMux.HandleFunc("/debug/pprof/trace", httppprof.Trace)
+		pSrv := &http.Server{
+			Handler:           pMux,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		logger.Info("pprof server listening", "url", "http://"+pLn.Addr().String()+"/debug/pprof/")
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-ctx.Done()
+			shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = pSrv.Shutdown(shCtx)
+		}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := pSrv.Serve(pLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("pprof server failed", "err", err)
 				stop()
 			}
 		}()

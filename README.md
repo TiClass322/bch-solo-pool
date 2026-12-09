@@ -25,11 +25,23 @@ go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
 
 Then open the live dashboard at `http://127.0.0.1:8080` and Prometheus metrics at `http://127.0.0.1:9090/metrics`.
 
+## Load Benchmark & Profiling (`cmd/loadgen` + `pprof`)
+
+To benchmark concurrent Stratum throughput and latency percentiles (`p50`/`p95`/`p99`) locally:
+
+```powershell
+# Terminal 1: raise per-IP localhost limits, set benchmark share diff, and enable isolated pprof
+go run ./cmd/pool --demo --web 127.0.0.1:18080 --diff 1e-7 --max-conns 1000 --submit-rate 5000 --pprof 127.0.0.1:6060
+
+# Terminal 2: simulate 500 concurrent Stratum v1 miners and emit a Markdown table
+go run ./cmd/loadgen --target 127.0.0.1:3333 --workers 500 --duration 20s --rate-per-worker 2 --markdown
+```
+
 ## Roadmap
 
 - [x] **Milestone 1:** Project bootstrap, fail-fast configuration, and BCH consensus primitives (`address`, `coinbase`, `merkle`, `header`)
 - [x] **Milestone 2:** BCHN RPC + ZMQ client, built-in MockNode, Stratum v1 server (`VarDiff`, BIP320 `version-rolling`), and `cmd/miner-sim`
 - [x] **Milestone 3:** Anti-flood guard (`CIDR`, per-IP cap, Token Bucket, strike bans) and pure-Go SQLite (WAL) persistence + sliding-window ring buffer
 - [x] **Milestone 4:** Embedded live SSE dashboard (`go:embed`), Poisson lottery odds, Prometheus `/metrics`, and debounced Telegram alerts
-- [ ] **Milestone 5:** CLI load benchmark (`cmd/loadgen`) and `pprof` profiling
+- [x] **Milestone 5:** Concurrent Stratum v1 load benchmark (`cmd/loadgen` with p50/p95/p99) and isolated `--pprof` profiling
 - [ ] **Milestone 6:** Production Docker Compose (pruned BCHN), Umbrel manifest, `regtest` CI, and interview/article docs

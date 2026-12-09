@@ -30,11 +30,13 @@ type Config struct {
 	RPCPass      string
 	ZMQHashBlock string
 
-	SQLitePath    string
-	CoinbaseTag   string
-	InitialDiff   float64
-	MaxConnsPerIP int
-	AllowCIDRs    []netip.Prefix
+	SQLitePath       string
+	CoinbaseTag      string
+	InitialDiff      float64
+	MaxConnsPerIP    int
+	SubmitRatePerSec float64
+	AllowCIDRs       []netip.Prefix
+	PprofListen      string
 
 	TelegramBotToken string
 	TelegramChatID   string
@@ -59,6 +61,8 @@ func LoadFromEnvAndFlags(args []string, getenv func(string) string) (Config, err
 		CoinbaseTag:      envOrDefault(getenv, "COINBASE_TAG", "/bch-solo-pool/"),
 		InitialDiff:      1,
 		MaxConnsPerIP:    16,
+		SubmitRatePerSec: 10.0,
+		PprofListen:      strings.TrimSpace(getenv("PPROF_LISTEN")),
 		PayoutAddress:    strings.TrimSpace(getenv("PAYOUT_ADDRESS")),
 		TelegramBotToken: strings.TrimSpace(getenv("TELEGRAM_BOT_TOKEN")),
 		TelegramChatID:   strings.TrimSpace(getenv("TELEGRAM_CHAT_ID")),
@@ -80,6 +84,13 @@ func LoadFromEnvAndFlags(args []string, getenv func(string) string) (Config, err
 		}
 		cfg.MaxConnsPerIP = v
 	}
+	if rawRate := strings.TrimSpace(getenv("SUBMIT_RATE_PER_SEC")); rawRate != "" {
+		v, err := strconv.ParseFloat(rawRate, 64)
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid SUBMIT_RATE_PER_SEC %q: %w", rawRate, err)
+		}
+		cfg.SubmitRatePerSec = v
+	}
 
 	rawCIDRs := strings.TrimSpace(getenv("ALLOW_CIDRS"))
 
@@ -100,7 +111,9 @@ func LoadFromEnvAndFlags(args []string, getenv func(string) string) (Config, err
 	fs.StringVar(&cfg.CoinbaseTag, "tag", cfg.CoinbaseTag, "coinbase scriptSig tag")
 	fs.Float64Var(&cfg.InitialDiff, "diff", cfg.InitialDiff, "initial share difficulty")
 	fs.IntVar(&cfg.MaxConnsPerIP, "max-conns", cfg.MaxConnsPerIP, "max concurrent Stratum connections per IP")
+	fs.Float64Var(&cfg.SubmitRatePerSec, "submit-rate", cfg.SubmitRatePerSec, "max Stratum mining.submit requests/sec per IP")
 	fs.StringVar(&rawCIDRs, "allow-cidrs", rawCIDRs, "comma-separated CIDR allowlist")
+	fs.StringVar(&cfg.PprofListen, "pprof", cfg.PprofListen, "optional isolated pprof HTTP listen address (e.g. 127.0.0.1:6060)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, fmt.Errorf("parse flags: %w", err)
@@ -142,6 +155,9 @@ func LoadFromEnvAndFlags(args []string, getenv func(string) string) (Config, err
 	if cfg.MaxConnsPerIP < 1 {
 		return Config{}, fmt.Errorf("max-conns must be >= 1, got %d", cfg.MaxConnsPerIP)
 	}
+	if cfg.SubmitRatePerSec <= 0 {
+		return Config{}, fmt.Errorf("submit-rate must be > 0, got %v", cfg.SubmitRatePerSec)
+	}
 	if cfg.InitialDiff <= 0 {
 		return Config{}, fmt.Errorf("initial difficulty must be > 0, got %v", cfg.InitialDiff)
 	}
@@ -164,13 +180,14 @@ func (c Config) RedactedString() string {
 		return "[REDACTED]"
 	}
 	return fmt.Sprintf(
-		"demo=%v network=%s payout=%s stratum=%s web=%s metrics=%s rpc_url=%s rpc_user=%s rpc_pass=%s zmq=%s sqlite=%s tag=%q diff=%g max_conns=%d allow_cidrs=%d tg_token=%s tg_chat=%s",
+		"demo=%v network=%s payout=%s stratum=%s web=%s metrics=%s pprof=%s rpc_url=%s rpc_user=%s rpc_pass=%s zmq=%s sqlite=%s tag=%q diff=%g max_conns=%d submit_rate=%g allow_cidrs=%d tg_token=%s tg_chat=%s",
 		c.Demo,
 		c.Network,
 		c.PayoutAddress,
 		c.StratumListen,
 		c.WebListen,
 		c.MetricsListen,
+		c.PprofListen,
 		c.RPCURL,
 		mask(c.RPCUser),
 		mask(c.RPCPass),
@@ -179,6 +196,7 @@ func (c Config) RedactedString() string {
 		c.CoinbaseTag,
 		c.InitialDiff,
 		c.MaxConnsPerIP,
+		c.SubmitRatePerSec,
 		len(c.AllowCIDRs),
 		mask(c.TelegramBotToken),
 		c.TelegramChatID,

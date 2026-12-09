@@ -22,9 +22,11 @@ func TestLoadFromEnvAndFlagOverrides(t *testing.T) {
 		"BCHN_RPC_PASS":      "supersecret",
 		"TELEGRAM_BOT_TOKEN": "12345:secret-tg-token",
 		"TELEGRAM_CHAT_ID":   "99999",
-		"INITIAL_DIFF":       "4.5",
-		"MAX_CONNS_PER_IP":   "8",
-		"ALLOW_CIDRS":        "192.168.1.0/24, 10.0.0.0/8",
+		"INITIAL_DIFF":        "4.5",
+		"MAX_CONNS_PER_IP":    "8",
+		"SUBMIT_RATE_PER_SEC": "25.5",
+		"PPROF_LISTEN":        "127.0.0.1:6060",
+		"ALLOW_CIDRS":         "192.168.1.0/24, 10.0.0.0/8",
 	})
 
 	cfg, err := LoadFromEnvAndFlags([]string{"--stratum", "127.0.0.1:3334", "--diff", "2.0"}, env)
@@ -42,6 +44,12 @@ func TestLoadFromEnvAndFlagOverrides(t *testing.T) {
 	}
 	if cfg.MaxConnsPerIP != 8 {
 		t.Fatalf("maxConns=%d, want 8", cfg.MaxConnsPerIP)
+	}
+	if cfg.SubmitRatePerSec != 25.5 {
+		t.Fatalf("submitRate=%v, want 25.5", cfg.SubmitRatePerSec)
+	}
+	if cfg.PprofListen != "127.0.0.1:6060" {
+		t.Fatalf("pprof=%s, want 127.0.0.1:6060", cfg.PprofListen)
 	}
 	if len(cfg.AllowCIDRs) != 2 {
 		t.Fatalf("len(AllowCIDRs)=%d, want 2", len(cfg.AllowCIDRs))
@@ -110,6 +118,10 @@ func TestLoadValidationErrors(t *testing.T) {
 		{
 			name: "max-conns zero",
 			args: []string{"--demo", "--max-conns", "0"},
+		},
+		{
+			name: "submit-rate zero",
+			args: []string{"--demo", "--submit-rate", "0"},
 		},
 		{
 			name: "initial diff zero",
