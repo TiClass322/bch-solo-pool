@@ -69,13 +69,31 @@ func (v *VarDiff) Current() float64 {
 
 // RecordShare updates share timing and returns (newDiff, true) if difficulty should change.
 func (v *VarDiff) RecordShare(now time.Time) (float64, bool) {
+	return v.RecordShareCapped(now, 0)
+}
+
+// RecordShareCapped updates share timing and clamps the resulting difficulty to capDiff when capDiff > 0.
+func (v *VarDiff) RecordShareCapped(now time.Time, capDiff float64) (float64, bool) {
 	if now.IsZero() {
 		now = time.Now()
 	}
+	effMax := v.maxDiff
+	if capDiff > 0 && capDiff < effMax {
+		effMax = capDiff
+	}
+	effMin := v.minDiff
+	if effMax < effMin {
+		effMin = effMax
+	}
+
 	v.shareCount++
 	elapsed := now.Sub(v.windowStart)
 
 	if v.shareCount < v.retargetWindow && elapsed < v.targetInterval*4 {
+		if v.current > effMax {
+			v.current = effMax
+			return effMax, true
+		}
 		return v.current, false
 	}
 	if elapsed <= 0 {
@@ -95,13 +113,13 @@ func (v *VarDiff) RecordShare(now time.Time) (float64, bool) {
 	v.windowStart = now
 	v.shareCount = 0
 
-	// Hysteresis avoids constant minor mining.set_difficulty updates.
-	if factor < 1.35 && factor > 0.70 {
+	// Hysteresis avoids constant minor mining.set_difficulty updates unless exceeding effMax.
+	if factor < 1.35 && factor > 0.70 && v.current <= effMax {
 		return v.current, false
 	}
 
-	next := clampFloat(roundNiceDiff(v.current*factor), v.minDiff, v.maxDiff)
-	if math.Abs(next-v.current)/v.current < 0.05 {
+	next := clampFloat(roundNiceDiff(v.current*factor), effMin, effMax)
+	if math.Abs(next-v.current)/v.current < 0.05 && v.current <= effMax {
 		return v.current, false
 	}
 	v.current = next

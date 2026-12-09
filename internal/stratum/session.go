@@ -457,10 +457,15 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 	if graceDiff < acceptDiff {
 		acceptDiff = graceDiff
 	}
+	creditedDiff := acceptDiff
 	shareTarget := bch.DifficultyToTarget(acceptDiff)
 	if job.Target != nil && job.Target.Cmp(shareTarget) > 0 {
-		// On regtest/very low network difficulty, a valid block must always pass share target check.
+		// On regtest/very low network difficulty, a valid block must always pass share target check
+		// and credited effective difficulty must never exceed the network difficulty.
 		shareTarget = job.Target
+		if job.NetworkDiff > 0 {
+			creditedDiff = job.NetworkDiff
+		}
 	}
 	if !bch.MeetsTarget(hdrHash, shareTarget) {
 		emitRejected(ShareRejected, ErrCodeLowDifficulty, "share above target (low difficulty)", job, shareDiff)
@@ -473,7 +478,7 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 		RemoteAddr:     s.remoteAddr,
 		JobID:          job.ID,
 		ShareDiff:      shareDiff,
-		WorkerDiff:     curDiff,
+		WorkerDiff:     creditedDiff,
 		NetworkDiff:    job.NetworkDiff,
 		Status:         ShareAccepted,
 		BlockHeight:    job.Height,
@@ -507,8 +512,9 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 	s.server.cfg.Sink.OnShare(ev)
 
 	// Retarget VarDiff after replying so share latency stays minimal.
+	// Cap difficulty at job.NetworkDiff so solo shares never exceed block difficulty.
 	s.mu.Lock()
-	newDiff, changed := s.vardiff.RecordShare(time.Now())
+	newDiff, changed := s.vardiff.RecordShareCapped(time.Now(), job.NetworkDiff)
 	if changed {
 		s.graceDiff = s.currentDiff
 		s.currentDiff = newDiff

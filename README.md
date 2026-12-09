@@ -16,18 +16,20 @@ A lightweight, pure-Go (`CGO_ENABLED=0`), single-binary **Bitcoin Cash (BCH) Sol
 Run the pool with its built-in cryptographic mock BCH node (`regtest` rules) and connect the CPU miner simulator:
 
 ```powershell
-# Terminal 1: start the pool in demo mode
+# Terminal 1: start the pool in demo mode (Stratum :3333, Dashboard :8080, Metrics :9090)
 go run ./cmd/pool --demo
 
 # Terminal 2: connect the Stratum v1 CPU simulator
 go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
 ```
 
+Then open the live dashboard at `http://127.0.0.1:8080` and Prometheus metrics at `http://127.0.0.1:9090/metrics`.
+
 ## Roadmap
 
 - [x] **Milestone 1:** Project bootstrap, fail-fast configuration, and BCH consensus primitives (`address`, `coinbase`, `merkle`, `header`)
 - [x] **Milestone 2:** BCHN RPC + ZMQ client, built-in MockNode, Stratum v1 server (`VarDiff`, BIP320 `version-rolling`), and `cmd/miner-sim`
 - [x] **Milestone 3:** Anti-flood guard (`CIDR`, per-IP cap, Token Bucket, strike bans) and pure-Go SQLite (WAL) persistence + sliding-window ring buffer
-- [ ] **Milestone 4:** Embedded live SSE dashboard, Prometheus metrics, and Telegram alerts
+- [x] **Milestone 4:** Embedded live SSE dashboard (`go:embed`), Poisson lottery odds, Prometheus `/metrics`, and debounced Telegram alerts
 - [ ] **Milestone 5:** CLI load benchmark (`cmd/loadgen`) and `pprof` profiling
 - [ ] **Milestone 6:** Production Docker Compose (pruned BCHN), Umbrel manifest, `regtest` CI, and interview/article docs

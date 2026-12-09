@@ -373,3 +373,33 @@ func TestSubmitAbuseCases(t *testing.T) {
 		t.Fatalf("expected sink events stale=%v dup=%v", sawStale, sawDup)
 	}
 }
+
+func TestWorkerDiffClampedToNetworkDiff(t *testing.T) {
+	// InitialDiff=1.0 is vastly higher than regtest network difficulty (~4.65e-10).
+	// Credited WorkerDiff must be clamped to NetworkDiff so effective hashrate never inflates.
+	_, _, srv, sink, cancel := startTestPool(t, 0x207fffff, 1.0)
+	defer cancel()
+
+	minerCtx, cancelMiner := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelMiner()
+
+	miner := minersim.New(minersim.Config{
+		PoolAddr:  srv.Addr().String(),
+		Worker:    "clamp-rig",
+		Threads:   1,
+		MaxBlocks: 2,
+	})
+	if err := miner.Run(minerCtx); err != nil {
+		t.Fatalf("miner.Run: %v", err)
+	}
+
+	shares := sink.Shares()
+	if len(shares) < 2 {
+		t.Fatalf("expected >= 2 share events, got %d", len(shares))
+	}
+	for _, ev := range shares {
+		if ev.Status == ShareAccepted && ev.WorkerDiff > ev.NetworkDiff*1.0001 {
+			t.Fatalf("WorkerDiff %v exceeded NetworkDiff %v (would inflate hashrate)", ev.WorkerDiff, ev.NetworkDiff)
+		}
+	}
+}

@@ -5,22 +5,69 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/TiClass322/bch-solo-pool/internal/config"
 	"github.com/TiClass322/bch-solo-pool/internal/guard"
+	"github.com/TiClass322/bch-solo-pool/internal/metrics"
+	"github.com/TiClass322/bch-solo-pool/internal/notify"
 	"github.com/TiClass322/bch-solo-pool/internal/rpc"
 	"github.com/TiClass322/bch-solo-pool/internal/store"
 	"github.com/TiClass322/bch-solo-pool/internal/stratum"
+	"github.com/TiClass322/bch-solo-pool/internal/web"
 )
 
+type instrumentedNode struct {
+	inner   rpc.NodeClient
+	metrics *metrics.Metrics
+}
+
+func (n *instrumentedNode) GetBlockTemplate(ctx context.Context, longPollID string) (*rpc.BlockTemplate, error) {
+	start := time.Now()
+	tpl, err := n.inner.GetBlockTemplate(ctx, longPollID)
+	// Only record non-blocking getblocktemplate calls; long-poll waits measure block interval, not RPC latency.
+	if err == nil && longPollID == "" && n.metrics != nil {
+		n.metrics.ObserveGBTLatency(time.Since(start))
+	}
+	return tpl, err
+}
+
+func (n *instrumentedNode) SubmitBlock(ctx context.Context, blockHex string) error {
+	return n.inner.SubmitBlock(ctx, blockHex)
+}
+
+func (n *instrumentedNode) GetBlockchainInfo(ctx context.Context) (*rpc.BlockchainInfo, error) {
+	return n.inner.GetBlockchainInfo(ctx)
+}
+
 type poolSink struct {
-	logger *slog.Logger
-	store  *store.Store
+	logger  *slog.Logger
+	store   *store.Store
+	metrics *metrics.Metrics
+	tg      *notify.Telegram
+	web     atomic.Pointer[web.Server]
+	notifyWG sync.WaitGroup
+
+	mu          sync.RWMutex
+	height      int64
+	networkDiff float64
+}
+
+func (s *poolSink) setWeb(w *web.Server) {
+	s.web.Store(w)
+}
+
+func (s *poolSink) templateState() (int64, float64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.height, s.networkDiff
 }
 
 func (s *poolSink) OnShare(ev stratum.ShareEvent) {
@@ -30,6 +77,18 @@ func (s *poolSink) OnShare(ev stratum.ShareEvent) {
 	newBest, err := s.store.RecordShare(recCtx, ev)
 	if err != nil {
 		s.logger.Warn("persist share failed", "worker", ev.Worker, "err", err)
+	}
+
+	snap, snapErr := s.store.Snapshot(recCtx, time.Now())
+	if s.metrics != nil {
+		best := ev.ShareDiff
+		if snapErr == nil && snap.BestShare > best {
+			best = snap.BestShare
+		}
+		s.metrics.RecordShare(ev, best)
+	}
+	if w := s.web.Load(); w != nil {
+		w.BroadcastUpdate()
 	}
 
 	if ev.Status != stratum.ShareAccepted {
@@ -48,6 +107,17 @@ func (s *poolSink) OnShare(ev stratum.ShareEvent) {
 			"worker", ev.Worker,
 			"reward_bch", float64(ev.RewardSatoshis)/1e8,
 		)
+		if s.tg != nil && s.tg.Enabled() {
+			s.notifyWG.Add(1)
+			go func() {
+				defer s.notifyWG.Done()
+				nCtx, nCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer nCancel()
+				if err := s.tg.NotifyBlockFound(nCtx, ev.BlockHeight, ev.BlockHash, ev.Worker, ev.RewardSatoshis); err != nil {
+					s.logger.Warn("telegram block alert failed", "err", err)
+				}
+			}()
+		}
 		return
 	}
 
@@ -56,7 +126,6 @@ func (s *poolSink) OnShare(ev stratum.ShareEvent) {
 		if ev.NetworkDiff > 0 {
 			pct = (ev.ShareDiff / ev.NetworkDiff) * 100
 		}
-		snap, snapErr := s.store.Snapshot(recCtx, time.Now())
 		hr1m := 0.0
 		if snapErr == nil {
 			hr1m = snap.Hashrate1m
@@ -67,6 +136,17 @@ func (s *poolSink) OnShare(ev stratum.ShareEvent) {
 			"network_pct", fmt.Sprintf("%.4f%%", pct),
 			"hashrate_1m_hs", fmt.Sprintf("%.3g", hr1m),
 		)
+		if s.tg != nil && s.tg.Enabled() {
+			s.notifyWG.Add(1)
+			go func() {
+				defer s.notifyWG.Done()
+				nCtx, nCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer nCancel()
+				if _, err := s.tg.NotifyBestShare(nCtx, ev.Worker, ev.ShareDiff, ev.NetworkDiff); err != nil {
+					s.logger.Warn("telegram best-share alert failed", "err", err)
+				}
+			}()
+		}
 		return
 	}
 
@@ -86,6 +166,15 @@ func (s *poolSink) OnWorkerDisconnect(worker, remoteAddr string) {
 }
 
 func (s *poolSink) OnNewTemplate(height int64, prevHash string, networkDiff float64) {
+	s.mu.Lock()
+	s.height = height
+	s.networkDiff = networkDiff
+	s.mu.Unlock()
+
+	if w := s.web.Load(); w != nil {
+		w.BroadcastUpdate()
+	}
+
 	shortPrev := prevHash
 	if len(shortPrev) > 16 {
 		shortPrev = shortPrev[:16] + "..."
@@ -121,6 +210,8 @@ func main() {
 		}
 	}()
 
+	promMetrics := metrics.New()
+
 	if snap, err := st.Snapshot(ctx, time.Now()); err == nil {
 		logger.Info("loaded persisted state",
 			"sqlite_path", cfg.SQLitePath,
@@ -128,19 +219,28 @@ func main() {
 			"blocks_found", snap.BlocksFound,
 			"total_accepted", snap.TotalAccepted,
 		)
+		promMetrics.UpdateGauges(snap.Hashrate1m, snap.Hashrate5m, snap.Hashrate1h, snap.Hashrate24h, 0, 0, 0, 0)
 	}
 
 	connGuard := guard.New(guard.Config{
 		MaxConnsPerIP: cfg.MaxConnsPerIP,
 		AllowCIDRs:    cfg.AllowCIDRs,
 	})
+	tg := notify.NewTelegram(notify.TelegramConfig{
+		BotToken: cfg.TelegramBotToken,
+		ChatID:   cfg.TelegramChatID,
+		Logger:   logger,
+	})
+	if tg.Enabled() {
+		logger.Info("Telegram alerts enabled")
+	}
 
-	var node rpc.NodeClient
+	var baseNode rpc.NodeClient
 	initialDiff := cfg.InitialDiff
 
 	if cfg.Demo {
 		// 0x1e0fffff yields ~1M hashes/block (network diff ~2.4e-4) for responsive local CPU demos.
-		node = rpc.NewMockNode(rpc.MockNodeConfig{
+		baseNode = rpc.NewMockNode(rpc.MockNodeConfig{
 			StartHeight:   501,
 			Bits:          0x1e0fffff,
 			CoinbaseValue: 312500000,
@@ -163,12 +263,16 @@ func main() {
 			"pruned", info.Pruned,
 			"difficulty", info.Difficulty,
 		)
-		node = client
+		baseNode = client
 	}
 
+	node := &instrumentedNode{inner: baseNode, metrics: promMetrics}
+
 	sink := &poolSink{
-		logger: logger,
-		store:  st,
+		logger:  logger,
+		store:   st,
+		metrics: promMetrics,
+		tg:      tg,
 	}
 	jm, err := stratum.NewJobManager(stratum.JobManagerConfig{
 		Node:               node,
@@ -205,22 +309,133 @@ func main() {
 		os.Exit(1)
 	}
 
+	runtimeStatsFn := func() web.RuntimeInfo {
+		h, nd := sink.templateState()
+		return web.RuntimeInfo{
+			Height:          h,
+			NetworkDiff:     nd,
+			ConnectedMiners: srv.ConnectedCount(),
+			BannedIPs:       connGuard.BannedCount(),
+		}
+	}
+
+	webSrv, err := web.NewServer(web.Config{
+		Store:         st,
+		Network:       cfg.Network,
+		PayoutAddress: cfg.PayoutAddress,
+		Demo:          cfg.Demo,
+		StartedAt:     time.Now(),
+		RuntimeStats:  runtimeStatsFn,
+		Logger:        logger,
+	})
+	if err != nil {
+		logger.Error("init web server failed", "err", err)
+		os.Exit(1)
+	}
+	sink.setWeb(webSrv)
+
 	var wg sync.WaitGroup
 
+	// Guard cleanup + Prometheus gauge refresh loop
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
+		cleanTicker := time.NewTicker(5 * time.Minute)
+		gaugeTicker := time.NewTicker(2 * time.Second)
+		defer cleanTicker.Stop()
+		defer gaugeTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-cleanTicker.C:
 				connGuard.Cleanup(30 * time.Minute)
+			case <-gaugeTicker.C:
+				if snap, err := st.Snapshot(ctx, time.Now()); err == nil {
+					rt := runtimeStatsFn()
+					promMetrics.UpdateGauges(
+						snap.Hashrate1m, snap.Hashrate5m, snap.Hashrate1h, snap.Hashrate24h,
+						rt.ConnectedMiners, rt.BannedIPs, rt.Height, rt.NetworkDiff,
+					)
+				}
 			}
 		}
 	}()
+
+	// Web dashboard HTTP server (bind synchronously so port errors fail fast before starting Stratum)
+	if cfg.WebListen != "" {
+		webHandler := webSrv.Handler()
+		if cfg.MetricsListen == cfg.WebListen {
+			mux := http.NewServeMux()
+			mux.Handle("/metrics", promMetrics.Handler())
+			mux.Handle("/", webHandler)
+			webHandler = mux
+		}
+		webLn, err := net.Listen("tcp", cfg.WebListen)
+		if err != nil {
+			logger.Error("failed to bind web dashboard port (try --web 127.0.0.1:18080)", "addr", cfg.WebListen, "err", err)
+			stop()
+			wg.Wait()
+			_ = st.Close()
+			os.Exit(1)
+		}
+		httpSrv := &http.Server{
+			Handler:           webHandler,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		logger.Info("web dashboard listening", "url", "http://"+webLn.Addr().String())
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-ctx.Done()
+			shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = httpSrv.Shutdown(shCtx)
+		}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := httpSrv.Serve(webLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("web server failed", "err", err)
+				stop()
+			}
+		}()
+	}
+
+	// Dedicated Prometheus /metrics listener
+	if cfg.MetricsListen != "" && cfg.MetricsListen != cfg.WebListen {
+		mLn, err := net.Listen("tcp", cfg.MetricsListen)
+		if err != nil {
+			logger.Error("failed to bind prometheus metrics port (try --metrics 127.0.0.1:19090)", "addr", cfg.MetricsListen, "err", err)
+			stop()
+			wg.Wait()
+			_ = st.Close()
+			os.Exit(1)
+		}
+		mMux := http.NewServeMux()
+		mMux.Handle("/metrics", promMetrics.Handler())
+		mSrv := &http.Server{
+			Handler:           mMux,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		logger.Info("prometheus metrics listening", "url", "http://"+mLn.Addr().String()+"/metrics")
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-ctx.Done()
+			shCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = mSrv.Shutdown(shCtx)
+		}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := mSrv.Serve(mLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("metrics server failed", "err", err)
+				stop()
+			}
+		}()
+	}
 
 	if !cfg.Demo && cfg.ZMQHashBlock != "" {
 		watcher := rpc.NewZMQWatcher(cfg.ZMQHashBlock, logger)
@@ -243,9 +458,11 @@ func main() {
 		logger.Error("stratum server exited with error", "err", err)
 		stop()
 		wg.Wait()
+		sink.notifyWG.Wait()
 		os.Exit(1)
 	}
 
 	wg.Wait()
+	sink.notifyWG.Wait()
 	logger.Info("bch-solo-pool stopped cleanly")
 }

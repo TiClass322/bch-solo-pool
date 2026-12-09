@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCH Solo Pool — Live Telemetry</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-wrap">
+      <div class="logo-dot" aria-hidden="true"></div>
+      <div>
+        <h1>bch-solo-pool</h1>
+        <p class="subtitle">Bitcoin Cash Stratum v1 · 0% Fee Solo Node</p>
+      </div>
+      <span id="badge-network" class="badge badge-net">—</span>
+      <span id="badge-demo" class="badge badge-demo hidden">DEMO</span>
+    </div>
+
+    <div class="top-controls">
+      <div class="payout-box">
+        <span class="label">Payout</span>
+        <code id="payout-address" class="mono">—</code>
+        <button id="copy-payout" type="button" class="btn-ghost" aria-label="Copy payout address">Copy</button>
+      </div>
+      <div id="sse-pill" class="sse-pill sse-connecting" role="status" aria-live="polite">
+        <span class="pulse" aria-hidden="true"></span>
+        <span id="sse-text">CONNECTING</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="kpi-grid" aria-label="Pool key metrics">
+      <article class="card">
+        <h2 class="card-title">Effective Hashrate (1m)</h2>
+        <div id="kpi-hr-1m" class="kpi-value tabular">—</div>
+        <div class="kpi-sub tabular">
+          <span>5m: <strong id="kpi-hr-5m">—</strong></span>
+          <span>1h: <strong id="kpi-hr-1h">—</strong></span>
+          <span>24h: <strong id="kpi-hr-24h">—</strong></span>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2 class="card-title">All-Time Best Share</h2>
+        <div id="kpi-best-share" class="kpi-value tabular">—</div>
+        <div class="kpi-sub">
+          <span>Worker: <strong id="kpi-best-worker">—</strong></span>
+          <span>Net %: <strong id="kpi-best-pct" class="tabular">—</strong></span>
+        </div>
+        <p class="hint">Luck record only — mining is memoryless, not cumulative progress.</p>
+      </article>
+
+      <article class="card">
+        <h2 class="card-title">Solo Blocks &amp; Shares</h2>
+        <div id="kpi-blocks" class="kpi-value tabular">0 blocks</div>
+        <div class="kpi-sub tabular">
+          <span>Acc: <strong id="kpi-acc">0</strong></span>
+          <span>Rej: <strong id="kpi-rej">0</strong></span>
+          <span>Stale: <strong id="kpi-stale">0</strong></span>
+          <span>Dup: <strong id="kpi-dup">0</strong></span>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2 class="card-title">Node &amp; Guard</h2>
+        <div id="kpi-height" class="kpi-value tabular">Height —</div>
+        <div class="kpi-sub tabular">
+          <span>Net Diff: <strong id="kpi-netdiff">—</strong></span>
+          <span>Miners: <strong id="kpi-miners">0</strong></span>
+          <span>Banned: <strong id="kpi-banned">0</strong></span>
+          <span>Up: <strong id="kpi-uptime">0s</strong></span>
+        </div>
+      </article>
+    </section>
+
+    <section class="card odds-card" aria-label="Solo lottery odds">
+      <div class="section-head">
+        <h2>Solo Block Probability (Poisson)</h2>
+        <span class="muted tabular">Mean time to block: <strong id="odds-mean">—</strong></span>
+      </div>
+      <div class="odds-grid">
+        <div class="odds-item">
+          <div class="odds-label"><span>24 Hours</span><strong id="odds-24h" class="tabular">0.00%</strong></div>
+          <div class="bar-track"><div id="bar-24h" class="bar-fill"></div></div>
+        </div>
+        <div class="odds-item">
+          <div class="odds-label"><span>30 Days</span><strong id="odds-30d" class="tabular">0.00%</strong></div>
+          <div class="bar-track"><div id="bar-30d" class="bar-fill"></div></div>
+        </div>
+        <div class="odds-item">
+          <div class="odds-label"><span>365 Days</span><strong id="odds-365d" class="tabular">0.00%</strong></div>
+          <div class="bar-track"><div id="bar-365d" class="bar-fill"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card chart-card" aria-label="Hashrate history chart">
+      <div class="section-head">
+        <h2>Effective Hashrate History (24h, 1m buckets)</h2>
+        <span id="chart-peak" class="muted tabular">Peak: —</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="hashrate-chart" height="220"></canvas>
+        <div id="chart-empty" class="chart-empty">Waiting for accepted share buckets…</div>
+      </div>
+    </section>
+
+    <section class="tables-grid">
+      <article class="card">
+        <div class="section-head">
+          <h2>Workers</h2>
+          <span id="workers-count" class="muted tabular">0</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Worker</th>
+                <th>Best Share</th>
+                <th>Accepted</th>
+                <th>Rejected</th>
+                <th>Stale</th>
+                <th>Last Seen</th>
+              </tr>
+            </thead>
+            <tbody id="workers-body"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="section-head">
+          <h2>Found Solo Blocks</h2>
+          <span id="blocks-count" class="muted tabular">0</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Height</th>
+                <th>Hash</th>
+                <th>Worker</th>
+                <th>Reward</th>
+                <th>Found</th>
+              </tr>
+            </thead>
+            <tbody id="blocks-body"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>bch-solo-pool · Pure-Go Stratum v1 + SQLite WAL · <a href="/api/status">/api/status</a></span>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
