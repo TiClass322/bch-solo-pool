@@ -1,163 +1,441 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BCH Solo Pool — Live Telemetry</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>bch-solo-pool — Stratum Workbench</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand-wrap">
-      <div class="logo-dot" aria-hidden="true"></div>
-      <div>
-        <h1>bch-solo-pool</h1>
-        <p class="subtitle">Bitcoin Cash Stratum v1 · 0% Fee Solo Node</p>
+  <div class="pm-app">
+    <header class="pm-topbar">
+      <div class="pm-topbar-left">
+        <button id="btn-sidebar-toggle" type="button" class="pm-icon-btn pm-mobile-only" aria-label="Toggle workspace sidebar" aria-controls="pm-sidebar" aria-expanded="false">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <div class="pm-logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M12 6v6l4 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="pm-brand-text">
+          <span class="pm-brand-name">bch-solo-pool</span>
+          <span class="pm-workspace-crumb">/ Solo Stratum Workbench</span>
+        </div>
+        <div class="pm-env-pills">
+          <span id="badge-network" class="pm-badge pm-badge-net">MAINNET</span>
+          <span id="badge-demo" class="pm-badge pm-badge-demo" hidden>DEMO</span>
+        </div>
       </div>
-      <span id="badge-network" class="badge badge-net">—</span>
-      <span id="badge-demo" class="badge badge-demo hidden">DEMO</span>
+
+      <div class="pm-topbar-right">
+        <div class="pm-payout-group">
+          <span class="pm-payout-label">Payout</span>
+          <code id="payout-address" class="pm-payout-addr" title="Coinbase CashAddr payout destination">loading...</code>
+          <button id="copy-payout" type="button" class="pm-btn-ghost">Copy</button>
+        </div>
+
+        <button id="btn-theme" type="button" class="pm-btn-ghost pm-theme-btn" aria-label="Switch color theme" title="Toggle Dark / Light theme">
+          <span id="theme-icon" aria-hidden="true">Light</span>
+          <span id="theme-label">Theme</span>
+        </button>
+
+        <div id="sse-pill" class="pm-sse-pill" title="Real-time Server-Sent Events stream">
+          <span class="pm-sse-dot" aria-hidden="true"></span>
+          <span id="sse-text">Connecting</span>
+        </div>
+      </div>
+    </header>
+
+    <div id="sidebar-backdrop" class="pm-sidebar-backdrop" hidden></div>
+
+    <div class="pm-workbench">
+      <aside id="pm-sidebar" class="pm-sidebar" aria-label="Workspace navigation and Pool API collection">
+        <div class="pm-sidebar-section">
+          <div class="pm-sidebar-heading">WORKSPACE</div>
+          <nav class="pm-nav-list" aria-label="Workbench views">
+            <button type="button" class="pm-nav-item active" data-nav-tab="overview">
+              <span class="pm-nav-dot" aria-hidden="true"></span>
+              <span>Overview</span>
+              <span class="pm-nav-tag">LIVE</span>
+            </button>
+            <button type="button" class="pm-nav-item" data-nav-tab="workers">
+              <span class="pm-nav-dot" aria-hidden="true"></span>
+              <span>Workers</span>
+              <span id="nav-workers-count" class="pm-nav-tag">0</span>
+            </button>
+            <button type="button" class="pm-nav-item" data-nav-tab="blocks">
+              <span class="pm-nav-dot" aria-hidden="true"></span>
+              <span>Blocks</span>
+              <span id="nav-blocks-count" class="pm-nav-tag">0</span>
+            </button>
+            <button type="button" class="pm-nav-item" data-nav-tab="api">
+              <span class="pm-nav-dot" aria-hidden="true"></span>
+              <span>API Inspector</span>
+              <span class="pm-nav-tag">REST</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="pm-sidebar-section">
+          <div class="pm-sidebar-heading">POOL API COLLECTION</div>
+          <div class="pm-collection-list">
+            <button type="button" class="pm-collection-item active" data-endpoint="/api/status" data-method="GET">
+              <span class="pm-method-tag pm-method-get">GET</span>
+              <span class="pm-col-name">Pool Status</span>
+            </button>
+            <button type="button" class="pm-collection-item" data-endpoint="/api/history?hours=24" data-method="GET">
+              <span class="pm-method-tag pm-method-get">GET</span>
+              <span class="pm-col-name">Hashrate History</span>
+            </button>
+            <button type="button" class="pm-collection-item" data-endpoint="/api/blocks?limit=20" data-method="GET">
+              <span class="pm-method-tag pm-method-get">GET</span>
+              <span class="pm-col-name">Found Blocks</span>
+            </button>
+            <button type="button" class="pm-collection-item" data-endpoint="/api/events" data-method="SSE">
+              <span class="pm-method-tag pm-method-sse">SSE</span>
+              <span class="pm-col-name">Live Event Stream</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pm-sidebar-section pm-sidebar-footer">
+          <div class="pm-sidebar-heading">STRATUM ENDPOINT</div>
+          <div class="pm-stratum-box">
+            <code id="stratum-url" class="pm-stratum-code">stratum+tcp://127.0.0.1:3333</code>
+            <button id="copy-stratum" type="button" class="pm-btn-ghost pm-btn-xs">Copy</button>
+          </div>
+          <p class="pm-sidebar-hint">BIP320 version-rolling + VarDiff active. Zero pool fee; 100% coinbase goes to payout CashAddr.</p>
+        </div>
+      </aside>
+
+      <main class="pm-main">
+        <div class="pm-tab-strip">
+          <div class="pm-tablist" role="tablist" aria-label="Workbench sections">
+            <button id="tab-overview" type="button" class="pm-tab active" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0">Overview</button>
+            <button id="tab-workers" type="button" class="pm-tab" role="tab" aria-selected="false" aria-controls="panel-workers" tabindex="-1">Workers</button>
+            <button id="tab-blocks" type="button" class="pm-tab" role="tab" aria-selected="false" aria-controls="panel-blocks" tabindex="-1">Blocks</button>
+            <button id="tab-api" type="button" class="pm-tab" role="tab" aria-selected="false" aria-controls="panel-api" tabindex="-1">API Inspector</button>
+          </div>
+          <div class="pm-tab-meta">
+            <span class="pm-meta-chip">Pure Go · Zero CGO</span>
+          </div>
+        </div>
+
+        <section class="pm-request-bar" aria-label="Request runner bar">
+          <div class="pm-url-box">
+            <span id="req-method-badge" class="pm-method-pill pm-method-get">GET</span>
+            <label for="req-endpoint" class="sr-only">Endpoint selector</label>
+            <select id="req-endpoint" class="pm-endpoint-select">
+              <option value="/api/status">/api/status</option>
+              <option value="/api/history?hours=1">/api/history?hours=1</option>
+              <option value="/api/history?hours=6">/api/history?hours=6</option>
+              <option value="/api/history?hours=24">/api/history?hours=24</option>
+              <option value="/api/blocks?limit=20">/api/blocks?limit=20</option>
+              <option value="/api/events">/api/events (SSE Stream)</option>
+            </select>
+          </div>
+          <button id="btn-send" type="button" class="pm-btn-primary">Send</button>
+          <div class="pm-response-meta" aria-live="polite">
+            <span class="pm-meta-kv">Status: <strong id="meta-status" class="pm-status-ok">200 OK</strong></span>
+            <span class="pm-meta-kv">Time: <strong id="meta-time">— ms</strong></span>
+            <span class="pm-meta-kv">Size: <strong id="meta-size">— B</strong></span>
+          </div>
+        </section>
+
+        <div class="pm-panels">
+          <section id="panel-overview" class="pm-tabpanel" role="tabpanel" aria-labelledby="tab-overview">
+            <div class="pm-kpi-grid">
+              <article class="pm-card">
+                <div class="pm-card-head">
+                  <span class="pm-card-title">Effective Hashrate (1m)</span>
+                  <span class="pm-card-badge">VARDIFF CAPPED</span>
+                </div>
+                <div id="kpi-hr-1m" class="pm-card-value">0 H/s</div>
+                <div class="pm-card-sub">
+                  <span>5m: <strong id="kpi-hr-5m">0 H/s</strong></span>
+                  <span>1h: <strong id="kpi-hr-1h">0 H/s</strong></span>
+                </div>
+                <div class="pm-card-sub">
+                  <span>24h: <strong id="kpi-hr-24h">0 H/s</strong></span>
+                </div>
+              </article>
+
+              <article class="pm-card">
+                <div class="pm-card-head">
+                  <span class="pm-card-title">All-Time Best Share</span>
+                  <span class="pm-card-badge">RECORD</span>
+                </div>
+                <div id="kpi-best-share" class="pm-card-value">0</div>
+                <div class="pm-card-sub">
+                  <span>Worker: <strong id="kpi-best-worker">—</strong></span>
+                  <span>Net %: <strong id="kpi-best-pct">0%</strong></span>
+                </div>
+                <p class="pm-card-note">Luck record only — solo mining is memoryless, not cumulative progress.</p>
+              </article>
+
+              <article class="pm-card">
+                <div class="pm-card-head">
+                  <span class="pm-card-title">Solo Blocks &amp; Shares</span>
+                  <span class="pm-card-badge">LEDGER</span>
+                </div>
+                <div id="kpi-blocks" class="pm-card-value pm-accent">0 blocks</div>
+                <div class="pm-card-sub">
+                  <span>Acc: <strong id="kpi-acc">0</strong></span>
+                  <span>Rej: <strong id="kpi-rej">0</strong></span>
+                  <span>Stale: <strong id="kpi-stale">0</strong></span>
+                  <span>Dup: <strong id="kpi-dup">0</strong></span>
+                </div>
+              </article>
+
+              <article class="pm-card">
+                <div class="pm-card-head">
+                  <span class="pm-card-title">Node &amp; Guard</span>
+                  <span class="pm-card-badge">TEMPLATE</span>
+                </div>
+                <div id="kpi-height" class="pm-card-value">Height 0</div>
+                <div class="pm-card-sub">
+                  <span>Net Diff: <strong id="kpi-netdiff">—</strong></span>
+                  <span>Miners: <strong id="kpi-miners">0</strong></span>
+                </div>
+                <div class="pm-card-sub">
+                  <span>Banned IPs: <strong id="kpi-banned">0</strong></span>
+                  <span>Uptime: <strong id="kpi-uptime">0s</strong></span>
+                </div>
+              </article>
+            </div>
+
+            <article class="pm-card pm-odds-card">
+              <div class="pm-card-head">
+                <span class="pm-card-title">Solo Block Probability (Poisson)</span>
+                <span class="pm-card-sub">Mean time to block: <strong id="odds-mean">∞</strong></span>
+              </div>
+              <div class="pm-odds-grid">
+                <div class="pm-odds-item">
+                  <div class="pm-odds-row">
+                    <span>24 Hours</span>
+                    <strong id="odds-24h">0.00%</strong>
+                  </div>
+                  <div class="pm-bar-track">
+                    <div id="bar-24h" class="pm-bar-fill"></div>
+                  </div>
+                </div>
+                <div class="pm-odds-item">
+                  <div class="pm-odds-row">
+                    <span>30 Days</span>
+                    <strong id="odds-30d">0.00%</strong>
+                  </div>
+                  <div class="pm-bar-track">
+                    <div id="bar-30d" class="pm-bar-fill"></div>
+                  </div>
+                </div>
+                <div class="pm-odds-item">
+                  <div class="pm-odds-row">
+                    <span>365 Days</span>
+                    <strong id="odds-365d">0.00%</strong>
+                  </div>
+                  <div class="pm-bar-track">
+                    <div id="bar-365d" class="pm-bar-fill"></div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="pm-card pm-chart-card">
+              <div class="pm-card-head">
+                <div class="pm-chart-title-wrap">
+                  <span class="pm-card-title">Effective Hashrate History (1m buckets)</span>
+                  <span class="pm-card-sub">Peak: <strong id="chart-peak">0 H/s</strong></span>
+                </div>
+                <div class="pm-range-group" role="group" aria-label="History window">
+                  <button type="button" class="pm-range-btn" data-hours="1">1h</button>
+                  <button type="button" class="pm-range-btn" data-hours="6">6h</button>
+                  <button type="button" class="pm-range-btn active" data-hours="24">24h</button>
+                </div>
+              </div>
+              <div class="pm-chart-wrap">
+                <canvas id="hashrate-chart" height="190"></canvas>
+                <div id="chart-empty" class="pm-chart-empty" hidden>Waiting for 1m share buckets...</div>
+              </div>
+            </article>
+
+            <div class="pm-split-grid">
+              <article class="pm-card">
+                <div class="pm-card-head">
+                  <span class="pm-card-title">Top Workers Preview</span>
+                  <button type="button" class="pm-link-btn" data-jump-tab="workers">View all</button>
+                </div>
+                <div class="pm-table-wrap">
+                  <table class="pm-table">
+                    <thead>
+                      <tr>
+                        <th>Worker</th>
+                        <th>Best Share</th>
+                        <th>Accepted</th>
+                        <th>Last Seen</th>
+                      </tr>
+                    </thead>
+                    <tbody id="overview-workers-body">
+                      <tr><td colspan="4" class="pm-empty">No worker shares recorded yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article class="pm-card">
+                <div class="pm-card-head">
+                  <span class="pm-card-title">Recent Blocks Preview</span>
+                  <button type="button" class="pm-link-btn" data-jump-tab="blocks">View all</button>
+                </div>
+                <div class="pm-table-wrap">
+                  <table class="pm-table">
+                    <thead>
+                      <tr>
+                        <th>Height</th>
+                        <th>Reward</th>
+                        <th>Worker</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="overview-blocks-body">
+                      <tr><td colspan="4" class="pm-empty">No solo blocks found yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section id="panel-workers" class="pm-tabpanel" role="tabpanel" aria-labelledby="tab-workers" hidden>
+            <article class="pm-card">
+              <div class="pm-card-head pm-toolbar-head">
+                <div class="pm-title-with-count">
+                  <span class="pm-card-title">Workers</span>
+                  <span id="workers-count" class="pm-count-pill">0</span>
+                </div>
+                <div class="pm-toolbar-controls">
+                  <label for="workers-filter" class="sr-only">Filter workers</label>
+                  <input id="workers-filter" type="search" class="pm-input" placeholder="Filter by worker name...">
+                </div>
+              </div>
+              <div class="pm-table-wrap">
+                <table class="pm-table">
+                  <thead>
+                    <tr>
+                      <th>Worker</th>
+                      <th>Best Share</th>
+                      <th>Accepted</th>
+                      <th>Rejected</th>
+                      <th>Stale</th>
+                      <th>Dup</th>
+                      <th>Last Seen</th>
+                    </tr>
+                  </thead>
+                  <tbody id="workers-body">
+                    <tr><td colspan="7" class="pm-empty">No worker shares recorded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section id="panel-blocks" class="pm-tabpanel" role="tabpanel" aria-labelledby="tab-blocks" hidden>
+            <article class="pm-card">
+              <div class="pm-card-head pm-toolbar-head">
+                <div class="pm-title-with-count">
+                  <span class="pm-card-title">Found Solo Blocks</span>
+                  <span id="blocks-count" class="pm-count-pill">0</span>
+                </div>
+                <div class="pm-toolbar-controls">
+                  <label for="blocks-limit" class="pm-select-label">Limit</label>
+                  <select id="blocks-limit" class="pm-select">
+                    <option value="20" selected>20</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                  </select>
+                </div>
+              </div>
+              <div class="pm-table-wrap">
+                <table class="pm-table">
+                  <thead>
+                    <tr>
+                      <th>Height</th>
+                      <th>Block Hash</th>
+                      <th>Reward (BCH)</th>
+                      <th>Worker</th>
+                      <th>Difficulty</th>
+                      <th>Status</th>
+                      <th>Found</th>
+                    </tr>
+                  </thead>
+                  <tbody id="blocks-body">
+                    <tr><td colspan="7" class="pm-empty">No solo blocks found yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section id="panel-api" class="pm-tabpanel" role="tabpanel" aria-labelledby="tab-api" hidden>
+            <article class="pm-card pm-inspector-card">
+              <div class="pm-inspector-head">
+                <div class="pm-subtabs" role="tablist" aria-label="Response views">
+                  <button id="subtab-body" type="button" class="pm-subtab active" role="tab" aria-selected="true" aria-controls="subpanel-body" tabindex="0">Pretty JSON</button>
+                  <button id="subtab-headers" type="button" class="pm-subtab" role="tab" aria-selected="false" aria-controls="subpanel-headers" tabindex="-1">Headers</button>
+                  <button id="subtab-sse" type="button" class="pm-subtab" role="tab" aria-selected="false" aria-controls="subpanel-sse" tabindex="-1">SSE Stream</button>
+                </div>
+                <div class="pm-inspector-actions">
+                  <button id="copy-response" type="button" class="pm-btn-ghost pm-btn-xs">Copy JSON</button>
+                  <button id="btn-sse-pause" type="button" class="pm-btn-ghost pm-btn-xs">Pause Stream</button>
+                </div>
+              </div>
+
+              <div id="subpanel-body" class="pm-subpanel" role="tabpanel" aria-labelledby="subtab-body">
+                <pre id="inspector-json" class="pm-json-viewer">Click Send or choose a collection endpoint to inspect live JSON output.</pre>
+              </div>
+
+              <div id="subpanel-headers" class="pm-subpanel" role="tabpanel" aria-labelledby="subtab-headers" hidden>
+                <div class="pm-table-wrap">
+                  <table class="pm-table">
+                    <thead>
+                      <tr>
+                        <th>Header</th>
+                        <th>Value</th>
+                      </tr>
+                    </thead>
+                    <tbody id="inspector-headers-body">
+                      <tr><td colspan="2" class="pm-empty">Send an HTTP request to inspect response headers.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div id="subpanel-sse" class="pm-subpanel" role="tabpanel" aria-labelledby="subtab-sse" hidden>
+                <div id="inspector-sse-log" class="pm-sse-log">
+                  <div class="pm-empty">Waiting for Server-Sent Events on /api/events...</div>
+                </div>
+              </div>
+            </article>
+          </section>
+        </div>
+      </main>
     </div>
 
-    <div class="top-controls">
-      <div class="payout-box">
-        <span class="label">Payout</span>
-        <code id="payout-address" class="mono">—</code>
-        <button id="copy-payout" type="button" class="btn-ghost" aria-label="Copy payout address">Copy</button>
+    <footer class="pm-statusbar">
+      <div class="pm-statusbar-left">
+        <span class="pm-sb-item">Engine: <strong>bch-solo-pool</strong></span>
+        <span class="pm-sb-item">Height: <strong id="sb-height">0</strong></span>
+        <span class="pm-sb-item">Active Miners: <strong id="sb-miners">0</strong></span>
       </div>
-      <div id="sse-pill" class="sse-pill sse-connecting" role="status" aria-live="polite">
-        <span class="pulse" aria-hidden="true"></span>
-        <span id="sse-text">CONNECTING</span>
+      <div class="pm-statusbar-right">
+        <span class="pm-sb-item">CSP: <strong>strict self</strong></span>
+        <span class="pm-sb-item">Last Event: <strong id="sb-last-sync">—</strong></span>
       </div>
-    </div>
-  </header>
-
-  <main class="container">
-    <section class="kpi-grid" aria-label="Pool key metrics">
-      <article class="card">
-        <h2 class="card-title">Effective Hashrate (1m)</h2>
-        <div id="kpi-hr-1m" class="kpi-value tabular">—</div>
-        <div class="kpi-sub tabular">
-          <span>5m: <strong id="kpi-hr-5m">—</strong></span>
-          <span>1h: <strong id="kpi-hr-1h">—</strong></span>
-          <span>24h: <strong id="kpi-hr-24h">—</strong></span>
-        </div>
-      </article>
-
-      <article class="card">
-        <h2 class="card-title">All-Time Best Share</h2>
-        <div id="kpi-best-share" class="kpi-value tabular">—</div>
-        <div class="kpi-sub">
-          <span>Worker: <strong id="kpi-best-worker">—</strong></span>
-          <span>Net %: <strong id="kpi-best-pct" class="tabular">—</strong></span>
-        </div>
-        <p class="hint">Luck record only — mining is memoryless, not cumulative progress.</p>
-      </article>
-
-      <article class="card">
-        <h2 class="card-title">Solo Blocks &amp; Shares</h2>
-        <div id="kpi-blocks" class="kpi-value tabular">0 blocks</div>
-        <div class="kpi-sub tabular">
-          <span>Acc: <strong id="kpi-acc">0</strong></span>
-          <span>Rej: <strong id="kpi-rej">0</strong></span>
-          <span>Stale: <strong id="kpi-stale">0</strong></span>
-          <span>Dup: <strong id="kpi-dup">0</strong></span>
-        </div>
-      </article>
-
-      <article class="card">
-        <h2 class="card-title">Node &amp; Guard</h2>
-        <div id="kpi-height" class="kpi-value tabular">Height —</div>
-        <div class="kpi-sub tabular">
-          <span>Net Diff: <strong id="kpi-netdiff">—</strong></span>
-          <span>Miners: <strong id="kpi-miners">0</strong></span>
-          <span>Banned: <strong id="kpi-banned">0</strong></span>
-          <span>Up: <strong id="kpi-uptime">0s</strong></span>
-        </div>
-      </article>
-    </section>
-
-    <section class="card odds-card" aria-label="Solo lottery odds">
-      <div class="section-head">
-        <h2>Solo Block Probability (Poisson)</h2>
-        <span class="muted tabular">Mean time to block: <strong id="odds-mean">—</strong></span>
-      </div>
-      <div class="odds-grid">
-        <div class="odds-item">
-          <div class="odds-label"><span>24 Hours</span><strong id="odds-24h" class="tabular">0.00%</strong></div>
-          <div class="bar-track"><div id="bar-24h" class="bar-fill"></div></div>
-        </div>
-        <div class="odds-item">
-          <div class="odds-label"><span>30 Days</span><strong id="odds-30d" class="tabular">0.00%</strong></div>
-          <div class="bar-track"><div id="bar-30d" class="bar-fill"></div></div>
-        </div>
-        <div class="odds-item">
-          <div class="odds-label"><span>365 Days</span><strong id="odds-365d" class="tabular">0.00%</strong></div>
-          <div class="bar-track"><div id="bar-365d" class="bar-fill"></div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="card chart-card" aria-label="Hashrate history chart">
-      <div class="section-head">
-        <h2>Effective Hashrate History (24h, 1m buckets)</h2>
-        <span id="chart-peak" class="muted tabular">Peak: —</span>
-      </div>
-      <div class="chart-wrap">
-        <canvas id="hashrate-chart" height="220"></canvas>
-        <div id="chart-empty" class="chart-empty">Waiting for accepted share buckets…</div>
-      </div>
-    </section>
-
-    <section class="tables-grid">
-      <article class="card">
-        <div class="section-head">
-          <h2>Workers</h2>
-          <span id="workers-count" class="muted tabular">0</span>
-        </div>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Worker</th>
-                <th>Best Share</th>
-                <th>Accepted</th>
-                <th>Rejected</th>
-                <th>Stale</th>
-                <th>Last Seen</th>
-              </tr>
-            </thead>
-            <tbody id="workers-body"></tbody>
-          </table>
-        </div>
-      </article>
-
-      <article class="card">
-        <div class="section-head">
-          <h2>Found Solo Blocks</h2>
-          <span id="blocks-count" class="muted tabular">0</span>
-        </div>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Height</th>
-                <th>Hash</th>
-                <th>Worker</th>
-                <th>Reward</th>
-                <th>Found</th>
-              </tr>
-            </thead>
-            <tbody id="blocks-body"></tbody>
-          </table>
-        </div>
-      </article>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <span>bch-solo-pool · Pure-Go Stratum v1 + SQLite WAL · <a href="/api/status">/api/status</a></span>
-  </footer>
-
+    </footer>
+  </div>
   <script src="/app.js"></script>
 </body>
 </html>

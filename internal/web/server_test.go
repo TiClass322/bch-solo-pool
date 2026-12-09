@@ -157,8 +157,28 @@ func TestWebXSSSafeJSONAndNoInnerHTML(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read app.js: %v", err)
 	}
-	if strings.Contains(string(appJS), "innerHTML") {
-		t.Fatalf("app.js must never use innerHTML")
+	jsText := string(appJS)
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML"} {
+		if strings.Contains(jsText, forbidden) {
+			t.Fatalf("app.js must never use %s", forbidden)
+		}
+	}
+
+	indexHTML, err := os.ReadFile("static/index.html")
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+	htmlText := string(indexHTML)
+	if strings.Contains(htmlText, "<style") || strings.Contains(htmlText, " style=") {
+		t.Fatalf("index.html must not contain inline styles under strict CSP")
+	}
+	if strings.Contains(htmlText, "<script>") {
+		t.Fatalf("index.html must not contain inline <script> blocks under strict CSP")
+	}
+	for _, required := range []string{`role="tablist"`, `id="btn-send"`, `id="btn-theme"`, `id="pm-sidebar"`, `id="panel-api"`} {
+		if !strings.Contains(htmlText, required) {
+			t.Fatalf("index.html missing expected Postman Workbench marker %s", required)
+		}
 	}
 
 	st, err := store.Open(":memory:")
