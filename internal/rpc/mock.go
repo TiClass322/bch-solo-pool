@@ -131,6 +131,14 @@ func (m *MockNode) GetBlockTemplate(ctx context.Context, longPollID string) (*Bl
 		case <-waitCh:
 			// Tip changed; loop and emit fresh template.
 		case <-ctx.Done():
+			m.mu.Lock()
+			for i, ch := range m.longPollWaiters {
+				if ch == waitCh {
+					m.longPollWaiters = append(m.longPollWaiters[:i], m.longPollWaiters[i+1:]...)
+					break
+				}
+			}
+			m.mu.Unlock()
 			return nil, ctx.Err()
 		}
 	}
@@ -387,7 +395,7 @@ func measureLegacyTx(b []byte) (int, error) {
 			return 0, err
 		}
 		off = nextOff
-		if off+int(scriptLen)+4 > len(b) {
+		if off+4 > len(b) || scriptLen > uint64(len(b)-off-4) {
 			return 0, errors.New("input script truncated")
 		}
 		off += int(scriptLen) + 4
@@ -407,7 +415,7 @@ func measureLegacyTx(b []byte) (int, error) {
 			return 0, err
 		}
 		off = nextOff
-		if off+int(spkLen) > len(b) {
+		if spkLen > uint64(len(b)-off) {
 			return 0, errors.New("output script truncated")
 		}
 		off += int(spkLen)

@@ -2,10 +2,10 @@ package rpc
 
 import (
 	"context"
+	"encoding/hex"
 	"log/slog"
 	"time"
 
-	"github.com/TiClass322/bch-solo-pool/internal/bch"
 	"github.com/go-zeromq/zmq4"
 )
 
@@ -36,7 +36,9 @@ func (w *ZMQWatcher) Run(ctx context.Context, onBlock func(hashDisplayHex string
 		if ctx.Err() != nil {
 			return
 		}
-		err := w.watchOnce(ctx, onBlock)
+		err := w.watchOnce(ctx, onBlock, func() {
+			backoff = time.Second
+		})
 		if ctx.Err() != nil {
 			return
 		}
@@ -56,7 +58,7 @@ func (w *ZMQWatcher) Run(ctx context.Context, onBlock func(hashDisplayHex string
 	}
 }
 
-func (w *ZMQWatcher) watchOnce(ctx context.Context, onBlock func(hashDisplayHex string)) error {
+func (w *ZMQWatcher) watchOnce(ctx context.Context, onBlock func(hashDisplayHex string), onConnected func()) error {
 	sub := zmq4.NewSub(ctx)
 	defer sub.Close()
 
@@ -65,6 +67,9 @@ func (w *ZMQWatcher) watchOnce(ctx context.Context, onBlock func(hashDisplayHex 
 	}
 	if err := sub.SetOption(zmq4.OptionSubscribe, "hashblock"); err != nil {
 		return err
+	}
+	if onConnected != nil {
+		onConnected()
 	}
 	w.logger.Info("subscribed to BCHN ZMQ hashblock", "endpoint", w.endpoint)
 
@@ -79,9 +84,8 @@ func (w *ZMQWatcher) watchOnce(ctx context.Context, onBlock func(hashDisplayHex 
 		if string(msg.Frames[0]) != "hashblock" || len(msg.Frames[1]) != 32 {
 			continue
 		}
-		var internal [32]byte
-		copy(internal[:], msg.Frames[1])
-		hashHex := bch.HashToDisplayHex(internal)
+		// BCHN zmqpubhashblock publishes the 32-byte block hash in big-endian display byte order.
+		hashHex := hex.EncodeToString(msg.Frames[1])
 		if onBlock != nil {
 			onBlock(hashHex)
 		}

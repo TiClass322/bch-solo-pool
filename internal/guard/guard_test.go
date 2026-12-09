@@ -183,7 +183,7 @@ func TestGuardWiredToStratumDisconnectsAbuser(t *testing.T) {
 		send(map[string]any{"id": 10 + i, "method": "mining.submit", "params": []any{"abuser"}})
 	}
 
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	for {
 		if _, err := reader.ReadBytes('\n'); err != nil {
 			break

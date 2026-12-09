@@ -127,6 +127,13 @@ func (m *Metrics) ObserveGBTLatency(d time.Duration) {
 	m.gbtLatency.Observe(d.Seconds())
 }
 
+// SetBestShare updates the all-time best share difficulty gauge directly (e.g. on startup hydration).
+func (m *Metrics) SetBestShare(diff float64) {
+	if diff > 0 {
+		m.bestShareDiff.Set(diff)
+	}
+}
+
 // UpdateGauges refreshes live point-in-time pool gauges.
 func (m *Metrics) UpdateGauges(hash1m, hash5m, hash1h, hash24h float64, connectedMiners, bannedIPs int, height int64, netDiff float64) {
 	m.hashrateHS.WithLabelValues("1m").Set(hash1m)

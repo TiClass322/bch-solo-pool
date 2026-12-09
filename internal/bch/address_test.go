@@ -31,6 +31,29 @@ func TestParseNetwork(t *testing.T) {
 	}
 }
 
+func TestMatchesNodeChain(t *testing.T) {
+	tests := []struct {
+		net   Network
+		chain string
+		want  bool
+	}{
+		{NetworkMainnet, "main", true},
+		{NetworkMainnet, " MAIN ", true},
+		{NetworkMainnet, "regtest", false},
+		{NetworkTestnet4, "test4", true},
+		{NetworkTestnet4, "test", false},
+		{NetworkChipnet, "chipnet", true},
+		{NetworkRegtest, "regtest", true},
+		{NetworkRegtest, "main", false},
+		{Network("unknown"), "main", false},
+	}
+	for _, tc := range tests {
+		if got := MatchesNodeChain(tc.net, tc.chain); got != tc.want {
+			t.Fatalf("MatchesNodeChain(%q, %q)=%v, want %v", tc.net, tc.chain, got, tc.want)
+		}
+	}
+}
+
 func TestDecodeAddressEquivalenceVectors(t *testing.T) {
 	vectors := []struct {
 		name     string

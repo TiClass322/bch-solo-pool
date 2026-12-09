@@ -5,18 +5,19 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
+	"math/bits"
 	"net"
 	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"encoding/json"
 
 	"github.com/TiClass322/bch-solo-pool/internal/bch"
 )
@@ -46,6 +47,7 @@ type session struct {
 	vardiff        *VarDiff
 	currentDiff    float64
 	graceDiff      float64
+	graceUntil     time.Time
 
 	sendCh    chan any
 	closeOnce sync.Once
@@ -219,6 +221,10 @@ func (s *session) handleLine(ctx context.Context, raw []byte) {
 		s.handleSubmit(ctx, msg)
 	case "mining.extranonce.subscribe":
 		s.replyResult(msg.ID, true)
+	case "mining.ping":
+		s.replyResult(msg.ID, "pong")
+	case "mining.suggest_difficulty":
+		s.handleSuggestDifficulty(msg)
 	default:
 		s.replyError(msg.ID, ErrCodeOther, "unsupported method")
 	}
@@ -237,15 +243,19 @@ func (s *session) handleConfigure(msg rpcIncoming) {
 		for _, ext := range exts {
 			if ext == "version-rolling" {
 				reqMask := DefaultVersionRollingMask
+				minBits := 1
 				if extParams != nil {
 					if rawMask, ok := extParams["version-rolling.mask"].(string); ok && rawMask != "" {
 						if parsed, err := strconv.ParseUint(rawMask, 16, 32); err == nil {
 							reqMask = uint32(parsed)
 						}
 					}
+					if rawMin, ok := extParams["version-rolling.min-bit-count"].(float64); ok && rawMin > 0 {
+						minBits = int(rawMin)
+					}
 				}
 				effMask := reqMask & DefaultVersionRollingMask
-				if effMask != 0 {
+				if effMask != 0 && bits.OnesCount32(effMask) >= minBits {
 					s.mu.Lock()
 					s.versionRolling = true
 					s.versionMask = effMask
@@ -306,12 +316,17 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 		return
 	}
 
+	now := time.Now()
 	s.mu.Lock()
 	sub := s.subscribed
 	auth := s.authorized
 	worker := s.worker
 	vrEnabled := s.versionRolling
 	vrMask := s.versionMask
+	if s.graceDiff < s.currentDiff && !s.graceUntil.IsZero() && now.After(s.graceUntil) {
+		s.graceDiff = s.currentDiff
+		s.graceUntil = time.Time{}
+	}
 	curDiff := s.currentDiff
 	graceDiff := s.graceDiff
 	s.mu.Unlock()
@@ -513,16 +528,56 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 
 	// Retarget VarDiff after replying so share latency stays minimal.
 	// Cap difficulty at job.NetworkDiff so solo shares never exceed block difficulty.
+	nowRetarget := time.Now()
 	s.mu.Lock()
-	newDiff, changed := s.vardiff.RecordShareCapped(time.Now(), job.NetworkDiff)
+	newDiff, changed := s.vardiff.RecordShareCapped(nowRetarget, job.NetworkDiff)
 	if changed {
-		s.graceDiff = s.currentDiff
+		if newDiff > s.currentDiff {
+			s.graceDiff = s.currentDiff
+			s.graceUntil = nowRetarget.Add(35 * time.Second)
+		} else {
+			s.graceDiff = newDiff
+			s.graceUntil = time.Time{}
+		}
 		s.currentDiff = newDiff
 	}
 	s.mu.Unlock()
 	if changed {
 		s.pushDifficulty(newDiff)
 	}
+}
+
+func (s *session) handleSuggestDifficulty(msg rpcIncoming) {
+	if len(msg.Params) < 1 {
+		s.replyError(msg.ID, ErrCodeOther, "missing suggested difficulty")
+		return
+	}
+	var reqDiff float64
+	if err := json.Unmarshal(msg.Params[0], &reqDiff); err != nil || math.IsNaN(reqDiff) || math.IsInf(reqDiff, 0) || reqDiff <= 0 {
+		s.replyError(msg.ID, ErrCodeOther, "invalid suggested difficulty")
+		return
+	}
+
+	eff := clampFloat(reqDiff, s.server.cfg.MinDiff, s.server.cfg.MaxDiff)
+	if cur := s.server.cfg.JobManager.Current(); cur != nil && cur.NetworkDiff > 0 && eff > cur.NetworkDiff {
+		eff = cur.NetworkDiff
+	}
+
+	s.mu.Lock()
+	s.currentDiff = eff
+	s.graceDiff = eff
+	s.graceUntil = time.Time{}
+	s.vardiff = NewVarDiff(VarDiffConfig{
+		InitialDiff:    eff,
+		MinDiff:        s.server.cfg.MinDiff,
+		MaxDiff:        s.server.cfg.MaxDiff,
+		TargetInterval: 10 * time.Second,
+		RetargetWindow: 6,
+	})
+	s.mu.Unlock()
+
+	s.replyResult(msg.ID, true)
+	s.pushDifficulty(eff)
 }
 
 func (s *session) recordInvalidStrike() {

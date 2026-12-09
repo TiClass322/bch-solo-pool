@@ -4,7 +4,8 @@
   const el = (id) => document.getElementById(id);
 
   let lastBlocksCount = -1;
-  let lastHistoryFetch = 0;
+  let lastHistoryFetch = Date.now();
+  let lastBuckets = null;
 
   function formatHashrate(hs) {
     if (!hs || hs <= 0) return "0 H/s";
@@ -140,6 +141,7 @@
   }
 
   function drawChart(buckets) {
+    lastBuckets = buckets;
     const canvas = el("hashrate-chart");
     const emptyEl = el("chart-empty");
     if (!canvas) return;
@@ -326,6 +328,10 @@
   fetch("/api/status").then((r) => r.ok ? r.json() : null).then(applyStatus).catch(() => {});
   fetchHistory();
   fetchBlocks();
+
+  window.addEventListener("resize", () => {
+    if (lastBuckets !== null) drawChart(lastBuckets);
+  });
 
   const es = new EventSource("/api/events");
   es.onopen = () => setSSEState(true);

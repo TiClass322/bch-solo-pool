@@ -12,6 +12,7 @@ import (
 
 func TestMetricsExposition(t *testing.T) {
 	m := New()
+	m.SetBestShare(99.5)
 
 	m.RecordShare(stratum.ShareEvent{
 		Worker:    "rig-01",

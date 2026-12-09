@@ -212,9 +212,10 @@ func TestZMQWatcherReceivesHashBlock(t *testing.T) {
 	})
 
 	expectedDisplay := "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
-	internal, err := bch.DisplayHexToInternal(expectedDisplay)
+	// BCHN zmqpubhashblock sends the 32-byte block hash in big-endian display order.
+	displayBytes, err := hex.DecodeString(expectedDisplay)
 	if err != nil {
-		t.Fatalf("DisplayHexToInternal: %v", err)
+		t.Fatalf("hex.DecodeString: %v", err)
 	}
 	var seq [4]byte
 	binary.LittleEndian.PutUint32(seq[:], 1)
@@ -231,7 +232,7 @@ func TestZMQWatcherReceivesHashBlock(t *testing.T) {
 			}
 			return
 		case <-ticker.C:
-			_ = pub.Send(zmq4.NewMsgFrom([]byte("hashblock"), internal[:], seq[:]))
+			_ = pub.Send(zmq4.NewMsgFrom([]byte("hashblock"), displayBytes, seq[:]))
 		case <-ctx.Done():
 			t.Fatalf("timed out waiting for ZMQ hashblock notification")
 		}

@@ -48,6 +48,23 @@ func (n Network) CashAddrPrefix() (string, error) {
 	}
 }
 
+// MatchesNodeChain reports whether BCHN's getblockchaininfo "chain" field matches net.
+func MatchesNodeChain(net Network, nodeChain string) bool {
+	chain := strings.ToLower(strings.TrimSpace(nodeChain))
+	switch net {
+	case NetworkMainnet:
+		return chain == "main"
+	case NetworkTestnet4:
+		return chain == "test4"
+	case NetworkChipnet:
+		return chain == "chipnet"
+	case NetworkRegtest:
+		return chain == "regtest"
+	default:
+		return false
+	}
+}
+
 const cashAddrAlphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 var cashAddrRevAlphabet = func() [128]int8 {
@@ -103,21 +120,16 @@ func looksLikePrefixlessCashAddr(s string) bool {
 	if len(s) < 8 {
 		return false
 	}
-	hasUpper, hasLower := false, false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c >= 'A' && c <= 'Z' {
-			hasUpper = true
 			c += 'a' - 'A'
-		} else if c >= 'a' && c <= 'z' {
-			hasLower = true
 		}
 		if c >= 128 || cashAddrRevAlphabet[c] < 0 {
 			return false
 		}
 	}
 	// Note: mixed case is still rejected inside decodeCashAddr; returning true routes it cleanly.
-	_ = hasUpper && hasLower
 	return true
 }
 

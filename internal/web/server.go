@@ -338,18 +338,55 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
+	const minEventInterval = 250 * time.Millisecond
+	lastSent := time.Now()
+	var pendingTimer *time.Timer
+	var pendingC <-chan time.Time
+	defer func() {
+		if pendingTimer != nil {
+			pendingTimer.Stop()
+		}
+	}()
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-ch:
+			since := time.Since(lastSent)
+			if since >= minEventInterval {
+				if pendingTimer != nil {
+					pendingTimer.Stop()
+					pendingC = nil
+				}
+				if !sendStatus() {
+					return
+				}
+				lastSent = time.Now()
+			} else if pendingC == nil {
+				wait := minEventInterval - since
+				if pendingTimer == nil {
+					pendingTimer = time.NewTimer(wait)
+				} else {
+					pendingTimer.Reset(wait)
+				}
+				pendingC = pendingTimer.C
+			}
+		case <-pendingC:
+			pendingC = nil
 			if !sendStatus() {
 				return
 			}
+			lastSent = time.Now()
 		case <-ticker.C:
+			if pendingTimer != nil {
+				pendingTimer.Stop()
+				pendingC = nil
+			}
 			if !sendStatus() {
 				return
 			}
+			lastSent = time.Now()
 		}
 	}
 }

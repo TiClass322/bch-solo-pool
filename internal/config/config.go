@@ -1,11 +1,14 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -42,6 +45,57 @@ type Config struct {
 	TelegramChatID   string
 }
 
+func defaultConfig() Config {
+	return Config{
+		StratumListen:    "0.0.0.0:3333",
+		WebListen:        "127.0.0.1:8080",
+		MetricsListen:    "127.0.0.1:9090",
+		SQLitePath:       "./bch-solo-pool.db",
+		CoinbaseTag:      "/bch-solo-pool/",
+		InitialDiff:      1,
+		MaxConnsPerIP:    16,
+		SubmitRatePerSec: 10.0,
+	}
+}
+
+func newFlagSet(cfg *Config, rawNet, rawCIDRs *string) *flag.FlagSet {
+	fs := flag.NewFlagSet("bch-solo-pool", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	fs.BoolVar(&cfg.Demo, "demo", false, "run with built-in mock BCH node")
+	fs.StringVar(rawNet, "network", *rawNet, "BCH network (mainnet|testnet4|chipnet|regtest)")
+	fs.StringVar(&cfg.PayoutAddress, "payout", cfg.PayoutAddress, "BCH payout address")
+	fs.StringVar(&cfg.StratumListen, "stratum", cfg.StratumListen, "Stratum TCP listen address")
+	fs.StringVar(&cfg.WebListen, "web", cfg.WebListen, "HTTP dashboard listen address")
+	fs.StringVar(&cfg.MetricsListen, "metrics", cfg.MetricsListen, "Prometheus metrics listen address")
+	fs.StringVar(&cfg.RPCURL, "rpc-url", cfg.RPCURL, "BCHN JSON-RPC URL")
+	fs.StringVar(&cfg.RPCUser, "rpc-user", cfg.RPCUser, "BCHN JSON-RPC user")
+	fs.StringVar(&cfg.RPCPass, "rpc-pass", cfg.RPCPass, "BCHN JSON-RPC password")
+	fs.StringVar(&cfg.ZMQHashBlock, "zmq", cfg.ZMQHashBlock, "BCHN ZMQ hashblock endpoint")
+	fs.StringVar(&cfg.SQLitePath, "sqlite", cfg.SQLitePath, "SQLite database path")
+	fs.StringVar(&cfg.CoinbaseTag, "tag", cfg.CoinbaseTag, "coinbase scriptSig tag")
+	fs.Float64Var(&cfg.InitialDiff, "diff", cfg.InitialDiff, "initial share difficulty")
+	fs.IntVar(&cfg.MaxConnsPerIP, "max-conns", cfg.MaxConnsPerIP, "max concurrent Stratum connections per IP")
+	fs.Float64Var(&cfg.SubmitRatePerSec, "submit-rate", cfg.SubmitRatePerSec, "max Stratum mining.submit requests/sec per IP")
+	fs.StringVar(rawCIDRs, "allow-cidrs", *rawCIDRs, "comma-separated CIDR allowlist")
+	fs.StringVar(&cfg.PprofListen, "pprof", cfg.PprofListen, "optional isolated pprof HTTP listen address (e.g. 127.0.0.1:6060)")
+	return fs
+}
+
+// Usage returns formatted CLI help text for bch-solo-pool flags.
+func Usage() string {
+	cfg := defaultConfig()
+	rawNet := "mainnet (regtest in --demo)"
+	var rawCIDRs string
+	var buf bytes.Buffer
+	fs := newFlagSet(&cfg, &rawNet, &rawCIDRs)
+	fs.SetOutput(&buf)
+	fmt.Fprintln(&buf, "Usage: bch-solo-pool [flags]")
+	fmt.Fprintln(&buf, "\nFlags (override corresponding environment variables):")
+	fs.PrintDefaults()
+	return buf.String()
+}
+
 // LoadFromEnvAndFlags loads configuration from environment variables, applies CLI flag
 // overrides, and validates all invariants (failing fast on invalid network, address, or limits).
 func LoadFromEnvAndFlags(args []string, getenv func(string) string) (Config, error) {
@@ -49,24 +103,20 @@ func LoadFromEnvAndFlags(args []string, getenv func(string) string) (Config, err
 		getenv = func(string) string { return "" }
 	}
 
-	cfg := Config{
-		StratumListen:    envOrDefault(getenv, "STRATUM_LISTEN", "0.0.0.0:3333"),
-		WebListen:        envOrDefault(getenv, "WEB_LISTEN", "127.0.0.1:8080"),
-		MetricsListen:    envOrDefault(getenv, "METRICS_LISTEN", "127.0.0.1:9090"),
-		RPCURL:           strings.TrimSpace(getenv("BCHN_RPC_URL")),
-		RPCUser:          getenv("BCHN_RPC_USER"),
-		RPCPass:          getenv("BCHN_RPC_PASS"),
-		ZMQHashBlock:     strings.TrimSpace(getenv("BCHN_ZMQ_HASHBLOCK")),
-		SQLitePath:       envOrDefault(getenv, "SQLITE_PATH", "./bch-solo-pool.db"),
-		CoinbaseTag:      envOrDefault(getenv, "COINBASE_TAG", "/bch-solo-pool/"),
-		InitialDiff:      1,
-		MaxConnsPerIP:    16,
-		SubmitRatePerSec: 10.0,
-		PprofListen:      strings.TrimSpace(getenv("PPROF_LISTEN")),
-		PayoutAddress:    strings.TrimSpace(getenv("PAYOUT_ADDRESS")),
-		TelegramBotToken: strings.TrimSpace(getenv("TELEGRAM_BOT_TOKEN")),
-		TelegramChatID:   strings.TrimSpace(getenv("TELEGRAM_CHAT_ID")),
-	}
+	cfg := defaultConfig()
+	cfg.StratumListen = envOrDefault(getenv, "STRATUM_LISTEN", cfg.StratumListen)
+	cfg.WebListen = envOrDefault(getenv, "WEB_LISTEN", cfg.WebListen)
+	cfg.MetricsListen = envOrDefault(getenv, "METRICS_LISTEN", cfg.MetricsListen)
+	cfg.RPCURL = strings.TrimSpace(getenv("BCHN_RPC_URL"))
+	cfg.RPCUser = getenv("BCHN_RPC_USER")
+	cfg.RPCPass = getenv("BCHN_RPC_PASS")
+	cfg.ZMQHashBlock = strings.TrimSpace(getenv("BCHN_ZMQ_HASHBLOCK"))
+	cfg.SQLitePath = envOrDefault(getenv, "SQLITE_PATH", cfg.SQLitePath)
+	cfg.CoinbaseTag = envOrDefault(getenv, "COINBASE_TAG", cfg.CoinbaseTag)
+	cfg.PprofListen = strings.TrimSpace(getenv("PPROF_LISTEN"))
+	cfg.PayoutAddress = strings.TrimSpace(getenv("PAYOUT_ADDRESS"))
+	cfg.TelegramBotToken = strings.TrimSpace(getenv("TELEGRAM_BOT_TOKEN"))
+	cfg.TelegramChatID = strings.TrimSpace(getenv("TELEGRAM_CHAT_ID"))
 
 	rawNet := strings.TrimSpace(getenv("BCH_NETWORK"))
 
@@ -94,28 +144,11 @@ func LoadFromEnvAndFlags(args []string, getenv func(string) string) (Config, err
 
 	rawCIDRs := strings.TrimSpace(getenv("ALLOW_CIDRS"))
 
-	fs := flag.NewFlagSet("bch-solo-pool", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-
-	fs.BoolVar(&cfg.Demo, "demo", false, "run with built-in mock BCH node")
-	fs.StringVar(&rawNet, "network", rawNet, "BCH network (mainnet|testnet4|chipnet|regtest)")
-	fs.StringVar(&cfg.PayoutAddress, "payout", cfg.PayoutAddress, "BCH payout address")
-	fs.StringVar(&cfg.StratumListen, "stratum", cfg.StratumListen, "Stratum TCP listen address")
-	fs.StringVar(&cfg.WebListen, "web", cfg.WebListen, "HTTP dashboard listen address")
-	fs.StringVar(&cfg.MetricsListen, "metrics", cfg.MetricsListen, "Prometheus metrics listen address")
-	fs.StringVar(&cfg.RPCURL, "rpc-url", cfg.RPCURL, "BCHN JSON-RPC URL")
-	fs.StringVar(&cfg.RPCUser, "rpc-user", cfg.RPCUser, "BCHN JSON-RPC user")
-	fs.StringVar(&cfg.RPCPass, "rpc-pass", cfg.RPCPass, "BCHN JSON-RPC password")
-	fs.StringVar(&cfg.ZMQHashBlock, "zmq", cfg.ZMQHashBlock, "BCHN ZMQ hashblock endpoint")
-	fs.StringVar(&cfg.SQLitePath, "sqlite", cfg.SQLitePath, "SQLite database path")
-	fs.StringVar(&cfg.CoinbaseTag, "tag", cfg.CoinbaseTag, "coinbase scriptSig tag")
-	fs.Float64Var(&cfg.InitialDiff, "diff", cfg.InitialDiff, "initial share difficulty")
-	fs.IntVar(&cfg.MaxConnsPerIP, "max-conns", cfg.MaxConnsPerIP, "max concurrent Stratum connections per IP")
-	fs.Float64Var(&cfg.SubmitRatePerSec, "submit-rate", cfg.SubmitRatePerSec, "max Stratum mining.submit requests/sec per IP")
-	fs.StringVar(&rawCIDRs, "allow-cidrs", rawCIDRs, "comma-separated CIDR allowlist")
-	fs.StringVar(&cfg.PprofListen, "pprof", cfg.PprofListen, "optional isolated pprof HTTP listen address (e.g. 127.0.0.1:6060)")
-
+	fs := newFlagSet(&cfg, &rawNet, &rawCIDRs)
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return Config{}, flag.ErrHelp
+		}
 		return Config{}, fmt.Errorf("parse flags: %w", err)
 	}
 
@@ -155,11 +188,11 @@ func LoadFromEnvAndFlags(args []string, getenv func(string) string) (Config, err
 	if cfg.MaxConnsPerIP < 1 {
 		return Config{}, fmt.Errorf("max-conns must be >= 1, got %d", cfg.MaxConnsPerIP)
 	}
-	if cfg.SubmitRatePerSec <= 0 {
-		return Config{}, fmt.Errorf("submit-rate must be > 0, got %v", cfg.SubmitRatePerSec)
+	if math.IsNaN(cfg.SubmitRatePerSec) || math.IsInf(cfg.SubmitRatePerSec, 0) || cfg.SubmitRatePerSec <= 0 {
+		return Config{}, fmt.Errorf("submit-rate must be finite and > 0, got %v", cfg.SubmitRatePerSec)
 	}
-	if cfg.InitialDiff <= 0 {
-		return Config{}, fmt.Errorf("initial difficulty must be > 0, got %v", cfg.InitialDiff)
+	if math.IsNaN(cfg.InitialDiff) || math.IsInf(cfg.InitialDiff, 0) || cfg.InitialDiff <= 0 {
+		return Config{}, fmt.Errorf("initial difficulty must be finite and > 0, got %v", cfg.InitialDiff)
 	}
 
 	cidrs, err := parseCIDRs(rawCIDRs)
@@ -188,7 +221,7 @@ func (c Config) RedactedString() string {
 		c.WebListen,
 		c.MetricsListen,
 		c.PprofListen,
-		c.RPCURL,
+		sanitizeURL(c.RPCURL),
 		mask(c.RPCUser),
 		mask(c.RPCPass),
 		c.ZMQHashBlock,
@@ -201,6 +234,18 @@ func (c Config) RedactedString() string {
 		mask(c.TelegramBotToken),
 		c.TelegramChatID,
 	)
+}
+
+func sanitizeURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "[INVALID_URL]"
+	}
+	return u.Redacted()
 }
 
 func envOrDefault(getenv func(string) string, key, fallback string) string {

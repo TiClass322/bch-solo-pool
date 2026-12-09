@@ -403,3 +403,110 @@ func TestWorkerDiffClampedToNetworkDiff(t *testing.T) {
 		}
 	}
 }
+
+func TestStratumPingSuggestDiffConfigureAndGraceExpiry(t *testing.T) {
+	_, jm, srv, _, cancel := startTestPool(t, 0x1e0fffff, 1e-6)
+	defer cancel()
+
+	conn, err := net.DialTimeout("tcp", srv.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+
+	send := func(v any) {
+		b, _ := json.Marshal(v)
+		b = append(b, '\n')
+		if _, err := conn.Write(b); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	readResp := func(id int) rpcResponse {
+		for {
+			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				t.Fatalf("readResp(%d): %v", id, err)
+			}
+			var r rpcResponse
+			if json.Unmarshal(line, &r) == nil && len(r.ID) > 0 && string(r.ID) != "null" {
+				var gotID int
+				if json.Unmarshal(r.ID, &gotID) == nil && gotID == id {
+					return r
+				}
+			}
+		}
+	}
+
+	// 1) mining.configure with min-bit-count exceeding available mask bits must reject version-rolling.
+	send(map[string]any{
+		"id":     1,
+		"method": "mining.configure",
+		"params": []any{
+			[]string{"version-rolling"},
+			map[string]any{"version-rolling.mask": "00006000", "version-rolling.min-bit-count": 4},
+		},
+	})
+	cfgResp := readResp(1)
+	cfgMap, _ := cfgResp.Result.(map[string]any)
+	if vr, _ := cfgMap["version-rolling"].(bool); vr {
+		t.Fatalf("expected version-rolling=false when min-bit-count=4 exceeds 2-bit mask, got %+v", cfgMap)
+	}
+
+	// 2) mining.ping replies "pong".
+	send(map[string]any{"id": 2, "method": "mining.ping", "params": []any{}})
+	pingResp := readResp(2)
+	if pingResp.Result != "pong" {
+		t.Fatalf("expected pong, got %#v", pingResp.Result)
+	}
+
+	// 3) Subscribe, authorize, then suggest difficulty capped to NetworkDiff.
+	send(map[string]any{"id": 3, "method": "mining.subscribe", "params": []any{"test/1.0"}})
+	_ = readResp(3)
+	send(map[string]any{"id": 4, "method": "mining.authorize", "params": []any{"w1", "x"}})
+	_ = readResp(4)
+
+	send(map[string]any{"id": 5, "method": "mining.suggest_difficulty", "params": []any{1e-7}})
+	sdResp := readResp(5)
+	if sdResp.Result != true {
+		t.Fatalf("expected suggest_difficulty=true, got %+v", sdResp)
+	}
+
+	// Verify session updated currentDiff and expires old graceDiff once graceUntil is past.
+	srv.mu.Lock()
+	var sess *session
+	for s := range srv.sessions {
+		sess = s
+	}
+	srv.mu.Unlock()
+	if sess == nil {
+		t.Fatalf("expected active session")
+	}
+
+	sess.mu.Lock()
+	if sess.currentDiff != 1e-7 {
+		sess.mu.Unlock()
+		t.Fatalf("expected currentDiff=1e-7, got %v", sess.currentDiff)
+	}
+	// Simulate past VarDiff increase whose grace window has expired.
+	sess.currentDiff = 1e-5
+	sess.graceDiff = 1e-7
+	sess.graceUntil = time.Now().Add(-time.Second)
+	sess.mu.Unlock()
+
+	job := jm.Current()
+	send(map[string]any{
+		"id":     6,
+		"method": "mining.submit",
+		"params": []any{"w1", job.ID, "00000009", job.NTimeHex, "deadbeef"},
+	})
+	_ = readResp(6)
+
+	sess.mu.Lock()
+	gotGrace := sess.graceDiff
+	sess.mu.Unlock()
+	if gotGrace != 1e-5 {
+		t.Fatalf("expected expired graceDiff to reset to currentDiff (1e-5), got %v", gotGrace)
+	}
+}

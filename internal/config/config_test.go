@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"flag"
 	"strings"
 	"testing"
 
@@ -131,6 +133,14 @@ func TestLoadValidationErrors(t *testing.T) {
 			name: "invalid CIDR",
 			args: []string{"--demo", "--allow-cidrs", "not-a-cidr"},
 		},
+		{
+			name: "NaN diff via env",
+			env:  map[string]string{"BCH_NETWORK": "regtest", "PAYOUT_ADDRESS": DefaultDemoPayoutAddress, "BCHN_RPC_URL": "http://127.0.0.1:18443", "INITIAL_DIFF": "NaN"},
+		},
+		{
+			name: "Inf submit-rate via env",
+			env:  map[string]string{"BCH_NETWORK": "regtest", "PAYOUT_ADDRESS": DefaultDemoPayoutAddress, "BCHN_RPC_URL": "http://127.0.0.1:18443", "SUBMIT_RATE_PER_SEC": "+Inf"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -139,5 +149,27 @@ func TestLoadValidationErrors(t *testing.T) {
 				t.Fatalf("expected error for %s, got nil", tc.name)
 			}
 		})
+	}
+}
+
+func TestHelpAndRPCURLRedaction(t *testing.T) {
+	if _, err := LoadFromEnvAndFlags([]string{"--help"}, mapEnv(nil)); !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("expected flag.ErrHelp for --help, got %v", err)
+	}
+	if !strings.Contains(Usage(), "-payout") {
+		t.Fatalf("expected Usage() to include -payout")
+	}
+
+	cfg, err := LoadFromEnvAndFlags([]string{
+		"--network", "regtest",
+		"--payout", DefaultDemoPayoutAddress,
+		"--rpc-url", "http://rpcuser:supersecretpass@127.0.0.1:18443",
+	}, mapEnv(nil))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	redacted := cfg.RedactedString()
+	if strings.Contains(redacted, "supersecretpass") {
+		t.Fatalf("RedactedString leaked password from RPC URL: %s", redacted)
 	}
 }

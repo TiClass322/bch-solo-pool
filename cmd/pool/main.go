@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/TiClass322/bch-solo-pool/internal/bch"
 	"github.com/TiClass322/bch-solo-pool/internal/config"
 	"github.com/TiClass322/bch-solo-pool/internal/guard"
 	"github.com/TiClass322/bch-solo-pool/internal/metrics"
@@ -188,12 +190,20 @@ func (s *poolSink) OnNewTemplate(height int64, prevHash string, networkDiff floa
 }
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	cfg, err := config.LoadFromEnvAndFlags(os.Args[1:], os.Getenv)
 	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Print(config.Usage())
+			return 0
+		}
 		logger.Error("configuration error", "err", err)
-		os.Exit(1)
+		return 1
 	}
 	logger.Info("starting bch-solo-pool", "config", cfg.RedactedString())
 
@@ -203,7 +213,7 @@ func main() {
 	st, err := store.Open(cfg.SQLitePath)
 	if err != nil {
 		logger.Error("failed to open sqlite store", "path", cfg.SQLitePath, "err", err)
-		os.Exit(1)
+		return 1
 	}
 	defer func() {
 		if err := st.Close(); err != nil {
@@ -220,6 +230,7 @@ func main() {
 			"blocks_found", snap.BlocksFound,
 			"total_accepted", snap.TotalAccepted,
 		)
+		promMetrics.SetBestShare(snap.BestShare)
 		promMetrics.UpdateGauges(snap.Hashrate1m, snap.Hashrate5m, snap.Hashrate1h, snap.Hashrate24h, 0, 0, 0, 0)
 	}
 
@@ -262,7 +273,14 @@ func main() {
 		info, err := client.GetBlockchainInfo(ctx)
 		if err != nil {
 			logger.Error("failed to connect to BCHN RPC", "err", err)
-			os.Exit(1)
+			return 1
+		}
+		if !bch.MatchesNodeChain(cfg.Network, info.Chain) {
+			logger.Error("BCHN network mismatch (check BCH_NETWORK / --network)",
+				"node_chain", info.Chain,
+				"configured_network", cfg.Network,
+			)
+			return 1
 		}
 		logger.Info("connected to BCHN node",
 			"chain", info.Chain,
@@ -293,12 +311,12 @@ func main() {
 	})
 	if err != nil {
 		logger.Error("init job manager failed", "err", err)
-		os.Exit(1)
+		return 1
 	}
 
 	if _, err := jm.Refresh(ctx); err != nil {
 		logger.Error("initial getblocktemplate failed", "err", err)
-		os.Exit(1)
+		return 1
 	}
 
 	srv, err := stratum.NewServer(stratum.ServerConfig{
@@ -313,7 +331,7 @@ func main() {
 	})
 	if err != nil {
 		logger.Error("init stratum server failed", "err", err)
-		os.Exit(1)
+		return 1
 	}
 
 	runtimeStatsFn := func() web.RuntimeInfo {
@@ -337,7 +355,7 @@ func main() {
 	})
 	if err != nil {
 		logger.Error("init web server failed", "err", err)
-		os.Exit(1)
+		return 1
 	}
 	sink.setWeb(webSrv)
 
@@ -383,8 +401,7 @@ func main() {
 			logger.Error("failed to bind web dashboard port (try --web 127.0.0.1:18080)", "addr", cfg.WebListen, "err", err)
 			stop()
 			wg.Wait()
-			_ = st.Close()
-			os.Exit(1)
+			return 1
 		}
 		httpSrv := &http.Server{
 			Handler:           webHandler,
@@ -416,8 +433,7 @@ func main() {
 			logger.Error("failed to bind prometheus metrics port (try --metrics 127.0.0.1:19090)", "addr", cfg.MetricsListen, "err", err)
 			stop()
 			wg.Wait()
-			_ = st.Close()
-			os.Exit(1)
+			return 1
 		}
 		mMux := http.NewServeMux()
 		mMux.Handle("/metrics", promMetrics.Handler())
@@ -451,8 +467,7 @@ func main() {
 			logger.Error("failed to bind pprof port", "addr", cfg.PprofListen, "err", err)
 			stop()
 			wg.Wait()
-			_ = st.Close()
-			os.Exit(1)
+			return 1
 		}
 		pMux := http.NewServeMux()
 		pMux.HandleFunc("/debug/pprof/", httppprof.Index)
@@ -505,10 +520,11 @@ func main() {
 		stop()
 		wg.Wait()
 		sink.notifyWG.Wait()
-		os.Exit(1)
+		return 1
 	}
 
 	wg.Wait()
 	sink.notifyWG.Wait()
 	logger.Info("bch-solo-pool stopped cleanly")
+	return 0
 }

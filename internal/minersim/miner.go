@@ -251,7 +251,7 @@ func (m *Miner) handshake(reader *bufio.Reader) error {
 		}); err != nil {
 			return err
 		}
-		resp, err := readUntilID(reader, id)
+		resp, err := m.readUntilID(reader, id)
 		if err != nil {
 			return err
 		}
@@ -276,7 +276,7 @@ func (m *Miner) handshake(reader *bufio.Reader) error {
 	}); err != nil {
 		return err
 	}
-	subResp, err := readUntilID(reader, subID)
+	subResp, err := m.readUntilID(reader, subID)
 	if err != nil {
 		return err
 	}
@@ -304,7 +304,7 @@ func (m *Miner) handshake(reader *bufio.Reader) error {
 	}); err != nil {
 		return err
 	}
-	authResp, err := readUntilID(reader, authID)
+	authResp, err := m.readUntilID(reader, authID)
 	if err != nil {
 		return err
 	}
@@ -398,7 +398,9 @@ func (m *Miner) mineLoop(ctx context.Context, cancelRun context.CancelFunc, thre
 		}
 		en2Counter++
 		if m.en2Size >= 4 {
-			binary.BigEndian.PutUint32(en2[m.en2Size-4:], uint32(en2Counter))
+			// Embed threadID in the high byte so multi-threaded mining never collides on en2Size == 4.
+			val := (uint32(threadID&0xff) << 24) | (uint32(en2Counter) & 0x00ffffff)
+			binary.BigEndian.PutUint32(en2[m.en2Size-4:], val)
 		} else {
 			en2[m.en2Size-1] = byte(en2Counter)
 		}
@@ -484,7 +486,7 @@ func (m *Miner) sendJSON(v any) error {
 	return err
 }
 
-func readUntilID(reader *bufio.Reader, targetID uint64) (*minerMsg, error) {
+func (m *Miner) readUntilID(reader *bufio.Reader, targetID uint64) (*minerMsg, error) {
 	for {
 		line, err := reader.ReadBytes('\n')
 		if err != nil {
@@ -492,6 +494,16 @@ func readUntilID(reader *bufio.Reader, targetID uint64) (*minerMsg, error) {
 		}
 		var msg minerMsg
 		if err := json.Unmarshal(line, &msg); err != nil {
+			continue
+		}
+		if msg.Method == "mining.set_difficulty" {
+			var params []float64
+			if json.Unmarshal(msg.Params, &params) == nil && len(params) >= 1 && params[0] > 0 {
+				m.diffMu.Lock()
+				m.shareDiff = params[0]
+				m.shareTarget = bch.DifficultyToTarget(params[0])
+				m.diffMu.Unlock()
+			}
 			continue
 		}
 		if len(msg.ID) == 0 || string(msg.ID) == "null" {
