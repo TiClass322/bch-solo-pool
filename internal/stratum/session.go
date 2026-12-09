@@ -186,16 +186,23 @@ func (s *session) pushJob(job *Job, forceClean bool) {
 	if job == nil {
 		return
 	}
+	s.pushJobWithClean(job, job.CleanJobs || forceClean)
+}
+
+func (s *session) pushJobWithClean(job *Job, clean bool) {
+	if job == nil {
+		return
+	}
 	s.mu.Lock()
-	auth := s.authorized
+	ready := s.authorized && s.subscribed
 	s.mu.Unlock()
-	if !auth {
+	if !ready {
 		return
 	}
 	s.enqueue(rpcNotification{
 		ID:     nil,
 		Method: "mining.notify",
-		Params: job.NotifyParams(forceClean),
+		Params: job.NotifyParamsWithClean(clean),
 	})
 }
 
@@ -274,6 +281,8 @@ func (s *session) handleConfigure(msg rpcIncoming) {
 func (s *session) handleSubscribe(msg rpcIncoming) {
 	s.mu.Lock()
 	s.subscribed = true
+	alreadyAuth := s.authorized
+	diff := s.currentDiff
 	en1 := s.en1Hex
 	s.mu.Unlock()
 
@@ -282,6 +291,12 @@ func (s *session) handleSubscribe(msg rpcIncoming) {
 		{"mining.notify", en1},
 	}
 	s.replyResult(msg.ID, []any{subDetails, en1, s.server.cfg.ExtraNonce2Size})
+	if alreadyAuth {
+		s.pushDifficulty(diff)
+		if job := s.server.cfg.JobManager.Current(); job != nil {
+			s.pushJob(job, true)
+		}
+	}
 }
 
 func (s *session) handleAuthorize(msg rpcIncoming) {
@@ -295,6 +310,7 @@ func (s *session) handleAuthorize(msg rpcIncoming) {
 
 	s.mu.Lock()
 	wasAuth := s.authorized
+	isSub := s.subscribed
 	s.authorized = true
 	s.worker = workerName
 	diff := s.currentDiff
@@ -304,9 +320,11 @@ func (s *session) handleAuthorize(msg rpcIncoming) {
 	if !wasAuth {
 		s.server.cfg.Sink.OnWorkerConnect(workerName, s.remoteAddr)
 	}
-	s.pushDifficulty(diff)
-	if job := s.server.cfg.JobManager.Current(); job != nil {
-		s.pushJob(job, true)
+	if isSub {
+		s.pushDifficulty(diff)
+		if job := s.server.cfg.JobManager.Current(); job != nil {
+			s.pushJob(job, true)
+		}
 	}
 }
 
@@ -437,13 +455,15 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 			return
 		}
 		rolledBits := binary.BigEndian.Uint32(vbBytes)
-		if rolledBits&^vrMask != 0 {
+		outsideMask := rolledBits &^ vrMask
+		if outsideMask != 0 && outsideMask != (job.Version&^vrMask) {
 			emitRejected(ShareRejected, ErrCodeOther, "version_bits outside negotiated BIP320 mask", job, 0)
 			s.recordInvalidStrike()
 			return
 		}
-		effVersion = (job.Version &^ vrMask) | (rolledBits & vrMask)
-		normVB = fmt.Sprintf("%08x", rolledBits)
+		maskedRolled := rolledBits & vrMask
+		effVersion = (job.Version &^ vrMask) | maskedRolled
+		normVB = fmt.Sprintf("%08x", maskedRolled)
 	}
 
 	dedupKey := s.en1Hex + "|" + strings.ToLower(en2Hex) + "|" + strings.ToLower(ntimeHex) + "|" + strings.ToLower(nonceHex) + "|" + normVB
@@ -536,7 +556,9 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 	newDiff, changed := s.vardiff.RecordShareCapped(nowRetarget, job.NetworkDiff)
 	if changed {
 		if newDiff > s.currentDiff {
-			s.graceDiff = s.currentDiff
+			if s.graceUntil.IsZero() || !nowRetarget.Before(s.graceUntil) || s.currentDiff < s.graceDiff {
+				s.graceDiff = s.currentDiff
+			}
 			s.graceUntil = nowRetarget.Add(35 * time.Second)
 		} else {
 			s.graceDiff = newDiff
@@ -547,6 +569,9 @@ func (s *session) handleSubmit(ctx context.Context, msg rpcIncoming) {
 	s.mu.Unlock()
 	if changed {
 		s.pushDifficulty(newDiff)
+		if curJob := s.server.cfg.JobManager.Current(); curJob != nil {
+			s.pushJobWithClean(curJob, false)
+		}
 	}
 }
 

@@ -106,3 +106,50 @@ func TestTelegramDisabledAndTokenRedaction(t *testing.T) {
 		t.Fatalf("telegram error leaked bot token: %v", err)
 	}
 }
+
+func TestTelegramFailedBestShareDoesNotConsumeDebounce(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		failNext = true
+		sentCnt  int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		shouldFail := failNext
+		if shouldFail {
+			failNext = false
+		} else {
+			sentCnt++
+		}
+		mu.Unlock()
+		if shouldFail {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	now := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
+	tg := NewTelegram(TelegramConfig{
+		BotToken:          "tok",
+		ChatID:            "123",
+		BaseURL:           srv.URL,
+		BestShareDebounce: 5 * time.Minute,
+		Clock:             func() time.Time { return now },
+	})
+
+	if sent, err := tg.NotifyBestShare(context.Background(), "rig-01", 500, 10000); err == nil || sent {
+		t.Fatalf("expected error and sent=false on 503 response, got sent=%v err=%v", sent, err)
+	}
+	// Immediate retry within debounce window must succeed because previous send failed.
+	now = now.Add(2 * time.Second)
+	if sent, err := tg.NotifyBestShare(context.Background(), "rig-01", 500, 10000); err != nil || !sent {
+		t.Fatalf("expected immediate retry to succeed without consuming debounce, got sent=%v err=%v", sent, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if sentCnt != 1 {
+		t.Fatalf("expected 1 successful delivery, got %d", sentCnt)
+	}
+}

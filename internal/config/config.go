@@ -268,7 +268,12 @@ func parseCIDRs(raw string) ([]netip.Prefix, error) {
 		}
 		pfx, err := netip.ParsePrefix(p)
 		if err != nil {
-			return nil, fmt.Errorf("invalid CIDR %q in ALLOW_CIDRS: %w", p, err)
+			addr, addrErr := netip.ParseAddr(p)
+			if addrErr != nil {
+				return nil, fmt.Errorf("invalid CIDR or IP %q in ALLOW_CIDRS: %w", p, err)
+			}
+			unmapped := addr.Unmap()
+			pfx = netip.PrefixFrom(unmapped, unmapped.BitLen())
 		}
 		out = append(out, pfx)
 	}

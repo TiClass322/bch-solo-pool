@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS blocks (
     reward_satoshis INTEGER NOT NULL,
     worker TEXT NOT NULL,
     difficulty REAL NOT NULL,
-    status TEXT NOT NULL DEFAULT 'submitted',
+    status TEXT NOT NULL DEFAULT 'accepted',
     found_at INTEGER NOT NULL
 );
 

@@ -75,6 +75,25 @@ func TestWebEndpointsAndSecurityHeaders(t *testing.T) {
 		if rec.Header().Get("Referrer-Policy") == "" {
 			t.Fatalf("GET %s missing Referrer-Policy", path)
 		}
+		if path == "/api/status" && !strings.Contains(rec.Body.String(), `"stratum_port":"3333"`) {
+			t.Fatalf("/api/status missing default stratum_port 3333: %s", rec.Body.String())
+		}
+	}
+
+	srvCustom, err := NewServer(Config{
+		Store:         st,
+		Network:       bch.NetworkRegtest,
+		PayoutAddress: "bchreg:qr7fzmep8g7h7ymfxy74lgc0v950j3r295m39d8z59",
+		StratumPort:   "4444",
+	})
+	if err != nil {
+		t.Fatalf("NewServer custom port: %v", err)
+	}
+	reqCustom := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	recCustom := httptest.NewRecorder()
+	srvCustom.Handler().ServeHTTP(recCustom, reqCustom)
+	if !strings.Contains(recCustom.Body.String(), `"stratum_port":"4444"`) {
+		t.Fatalf("expected custom stratum_port 4444 in /api/status, got %s", recCustom.Body.String())
 	}
 }
 

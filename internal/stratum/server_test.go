@@ -549,3 +549,219 @@ func TestJobManagerIgnoresOutOfOrderLowerHeightTemplate(t *testing.T) {
 			tpl1.Height, jm.Current().ID, newerJob.IsStale())
 	}
 }
+
+func TestVarDiffGraceFloorPreservedAndSoftNotifySent(t *testing.T) {
+	_, jm, srv, _, cancel := startTestPool(t, 0x1e0fffff, 1e-8)
+	defer cancel()
+
+	conn, err := net.DialTimeout("tcp", srv.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+
+	send := func(v any) {
+		b, _ := json.Marshal(v)
+		b = append(b, '\n')
+		if _, err := conn.Write(b); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	readResp := func(id int) rpcResponse {
+		for {
+			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				t.Fatalf("readResp(%d): %v", id, err)
+			}
+			var r rpcResponse
+			if json.Unmarshal(line, &r) == nil && len(r.ID) > 0 && string(r.ID) != "null" {
+				var gotID int
+				if json.Unmarshal(r.ID, &gotID) == nil && gotID == id {
+					return r
+				}
+			}
+		}
+	}
+
+	send(map[string]any{"id": 1, "method": "mining.subscribe", "params": []any{"vardiff-test/1.0"}})
+	sub := readResp(1)
+	en1Hex := sub.Result.([]any)[1].(string)
+	en1Bytes, _ := hex.DecodeString(en1Hex)
+
+	send(map[string]any{"id": 2, "method": "mining.authorize", "params": []any{"vardiff-rig", "x"}})
+	_ = readResp(2)
+
+	srv.mu.Lock()
+	var sess *session
+	for s := range srv.sessions {
+		sess = s
+	}
+	srv.mu.Unlock()
+	if sess == nil {
+		t.Fatalf("expected active session")
+	}
+
+	// Drain initial set_difficulty + clean notify pushed on authorize before running VarDiff loop.
+	_ = jm.Current()
+	time.Sleep(30 * time.Millisecond)
+
+	// Force rapid retarget window on sess and preserve an active lower graceDiff=1e-8 floor.
+	sess.mu.Lock()
+	sess.vardiff = NewVarDiff(VarDiffConfig{
+		InitialDiff:    4e-8,
+		MinDiff:        1e-12,
+		MaxDiff:        1e12,
+		TargetInterval: 10 * time.Second,
+		RetargetWindow: 6,
+		Now:            time.Now().Add(-time.Second),
+	})
+	sess.vardiff.shareCount = 5 // 6th share will trigger step-up from 4e-8 to 1.6e-7
+	sess.currentDiff = 4e-8
+	sess.graceDiff = 1e-8
+	sess.graceUntil = time.Now().Add(30 * time.Second)
+	sess.mu.Unlock()
+
+	job := jm.Current()
+	cb := bch.AssembleCoinbase(job.Coinb1, en1Bytes, []byte{0, 0, 0, 1}, job.Coinb2)
+	mr := bch.ComputeMerkleRootFromBranches(bch.DoubleSHA256(cb), job.MerkleBranches)
+	hdr := bch.BlockHeader{
+		Version:    job.Version,
+		PrevBlock:  job.PrevBlockInternal,
+		MerkleRoot: mr,
+		Timestamp:  job.CurTime,
+		Bits:       job.Bits,
+	}
+	shareTarget := bch.DifficultyToTarget(1e-8)
+	var nonceHex string
+	for n := uint32(0); ; n++ {
+		hdr.Nonce = n
+		h := hdr.Hash()
+		if bch.MeetsTarget(h, shareTarget) && !bch.MeetsTarget(h, job.Target) {
+			var nb [4]byte
+			binary.BigEndian.PutUint32(nb[:], n)
+			nonceHex = hex.EncodeToString(nb[:])
+			break
+		}
+	}
+
+	send(map[string]any{
+		"id":     3,
+		"method": "mining.submit",
+		"params": []any{"vardiff-rig", job.ID, "00000001", job.NTimeHex, nonceHex},
+	})
+
+	var sawResp, sawSetDiff, sawSoftNotify bool
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for !(sawResp && sawSetDiff && sawSoftNotify) {
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("expected submit ack + set_difficulty + soft notify, got resp=%v diff=%v notify=%v err=%v",
+				sawResp, sawSetDiff, sawSoftNotify, err)
+		}
+		var raw map[string]any
+		if json.Unmarshal(line, &raw) != nil {
+			continue
+		}
+		if idVal, ok := raw["id"].(float64); ok && int(idVal) == 3 {
+			sawResp = true
+		}
+		switch raw["method"] {
+		case "mining.set_difficulty":
+			sawSetDiff = true
+		case "mining.notify":
+			if sawSetDiff {
+				if params, ok := raw["params"].([]any); ok && len(params) >= 9 {
+					if clean, ok := params[8].(bool); ok && !clean {
+						sawSoftNotify = true
+					}
+				}
+			}
+		}
+	}
+
+	sess.mu.Lock()
+	gotGrace := sess.graceDiff
+	sess.mu.Unlock()
+	if gotGrace != 1e-8 {
+		t.Fatalf("expected active lower graceDiff floor 1e-8 preserved across step-up, got %v", gotGrace)
+	}
+}
+
+func TestAuthorizeBeforeSubscribeAndBIP320FullVersionDedup(t *testing.T) {
+	_, jm, srv, _, cancel := startTestPool(t, 0x1e0fffff, 1e-7)
+	defer cancel()
+
+	dc := dialDialectClient(t, srv.Addr().String())
+	dc.send(map[string]any{
+		"id":     1,
+		"method": "mining.configure",
+		"params": []any{[]string{"version-rolling"}, map[string]any{"version-rolling.mask": "1fffe000"}},
+	})
+	_ = dc.readResp("1")
+
+	// Authorize BEFORE subscribe (quirky client order) must not emit premature notify without extraNonce1.
+	dc.send(map[string]any{"id": 2, "method": "mining.authorize", "params": []any{"quirk-rig", "x"}})
+	if auth := dc.readResp("2"); auth.Result != true {
+		t.Fatalf("authorize failed: %+v", auth)
+	}
+	if len(dc.notifs) != 0 {
+		t.Fatalf("expected 0 notifications before subscribe, got %+v", dc.notifs)
+	}
+
+	// Subscribing afterward must emit extraNonce1 + mining.notify.
+	dc.send(map[string]any{"id": 3, "method": "mining.subscribe", "params": []any{"quirk/1.0"}})
+	sub := dc.readResp("3")
+	en1Hex := sub.Result.([]any)[1].(string)
+	en1Bytes, _ := hex.DecodeString(en1Hex)
+
+	jobID, _, cb1Hex, cb2Hex, branches, ver, _, ntime, ntimeHex := dc.waitNotifyJob()
+	job := jm.Current()
+	cb1, _ := hex.DecodeString(cb1Hex)
+	cb2, _ := hex.DecodeString(cb2Hex)
+	en2Bytes := []byte{0, 0, 0, 7}
+	cb := bch.AssembleCoinbase(cb1, en1Bytes, en2Bytes, cb2)
+	mr := bch.ComputeMerkleRootFromBranches(bch.DoubleSHA256(cb), branches)
+
+	rolledBit := uint32(0x00002000)
+	fullVersion := (ver &^ 0x1fffe000) | rolledBit
+	hdr := bch.BlockHeader{
+		Version:    fullVersion,
+		PrevBlock:  job.PrevBlockInternal,
+		MerkleRoot: mr,
+		Timestamp:  ntime,
+		Bits:       job.Bits,
+	}
+	shareTarget := bch.DifficultyToTarget(1e-7)
+	var nonceHex string
+	for n := uint32(0); ; n++ {
+		hdr.Nonce = n
+		h := hdr.Hash()
+		if bch.MeetsTarget(h, shareTarget) && !bch.MeetsTarget(h, job.Target) {
+			nonceHex = fmt.Sprintf("%08x", n)
+			break
+		}
+	}
+
+	// Some ASICs send full effective version (0x20002000) in version_bits instead of masked 0x00002000.
+	dc.send(map[string]any{
+		"id":     4,
+		"method": "mining.submit",
+		"params": []any{"quirk-rig", jobID, "00000007", ntimeHex, nonceHex, fmt.Sprintf("%08x", fullVersion)},
+	})
+	if r := dc.readResp("4"); r.Result != true || r.Error != nil {
+		t.Fatalf("expected full-version BIP320 submit accepted, got %+v", r)
+	}
+
+	// Replaying same share with masked-only bits (00002000) must be caught as duplicate share (code 22).
+	dc.send(map[string]any{
+		"id":     5,
+		"method": "mining.submit",
+		"params": []any{"quirk-rig", jobID, "00000007", ntimeHex, nonceHex, fmt.Sprintf("%08x", rolledBit)},
+	})
+	rDup := dc.readResp("5")
+	if errTuple, ok := rDup.Error.([]any); !ok || int(errTuple[0].(float64)) != ErrCodeDuplicateShare {
+		t.Fatalf("expected duplicate share rejection (22) when replaying masked bits, got %+v", rDup)
+	}
+}

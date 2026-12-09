@@ -119,7 +119,7 @@ func TestStoreRestartPersistence(t *testing.T) {
 	}
 
 	blocks, err := st2.RecentBlocks(ctx, 10)
-	if err != nil || len(blocks) != 1 || blocks[0].Height != 502 {
+	if err != nil || len(blocks) != 1 || blocks[0].Height != 502 || blocks[0].Status != "accepted" {
 		t.Fatalf("unexpected RecentBlocks: %+v err=%v", blocks, err)
 	}
 

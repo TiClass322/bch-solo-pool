@@ -536,6 +536,16 @@
     els.workersBody.replaceChildren.apply(els.workersBody, rows);
   }
 
+  function blockStatusClass(status) {
+    if (status === "accepted") {
+      return "accepted";
+    }
+    if (status === "submitted") {
+      return "submitted";
+    }
+    return "rejected";
+  }
+
   function renderBlocks(blocks) {
     var list = Array.isArray(blocks) ? blocks : [];
     els.blocksCount.textContent = String(list.length);
@@ -550,7 +560,7 @@
       otr.appendChild(makeCell(ob.worker || "—"));
       var statusCell = document.createElement("td");
       var chip = document.createElement("span");
-      chip.className = "pm-status-chip " + (ob.status === "accepted" ? "accepted" : "rejected");
+      chip.className = "pm-status-chip " + blockStatusClass(ob.status);
       chip.textContent = ob.status || "unknown";
       statusCell.appendChild(chip);
       otr.appendChild(statusCell);
@@ -610,7 +620,7 @@
 
       var statusTd = document.createElement("td");
       var statusBadge = document.createElement("span");
-      statusBadge.className = "pm-status-chip " + (b.status === "accepted" ? "accepted" : "rejected");
+      statusBadge.className = "pm-status-chip " + blockStatusClass(b.status);
       statusBadge.textContent = b.status || "unknown";
       statusTd.appendChild(statusBadge);
       tr.appendChild(statusTd);
@@ -632,6 +642,8 @@
 
     els.payoutAddr.textContent = s.payout_address || "—";
     els.payoutAddr.title = s.payout_address || "";
+    var stratumHost = window.location.hostname || "127.0.0.1";
+    els.stratumUrl.textContent = "stratum+tcp://" + stratumHost + ":" + (s.stratum_port || "3333");
 
     els.hr1m.textContent = formatHashrate(s.hashrate_1m_hs);
     els.hr5m.textContent = formatHashrate(s.hashrate_5m_hs);

@@ -111,6 +111,8 @@ func TestDecodeAddressCrossNetworkVectors(t *testing.T) {
 		{NetworkRegtest, "bchreg:qr7fzmep8g7h7ymfxy74lgc0v950j3r295m39d8z59"},
 		{NetworkRegtest, "qr7fzmep8g7h7ymfxy74lgc0v950j3r295m39d8z59"},
 		{NetworkMainnet, "BITCOINCASH:QR7FZMEP8G7H7YMFXY74LGC0V950J3R2959LHTXXSL"},
+		{NetworkMainnet, "QR7FZMEP8G7H7YMFXY74LGC0V950J3R2959LHTXXSL"},
+		{NetworkRegtest, "QR7FZMEP8G7H7YMFXY74LGC0V950J3R295M39D8Z59"},
 	}
 
 	for _, tc := range tests {
@@ -152,6 +154,7 @@ func TestDecodeAddressErrors(t *testing.T) {
 		{"wrong network prefix", "bchreg:qr7fzmep8g7h7ymfxy74lgc0v950j3r295m39d8z59", NetworkMainnet},
 		{"corrupted checksum", "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6p", NetworkMainnet},
 		{"mixed case", "bitcoincash:Qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a", NetworkMainnet},
+		{"mixed case prefixless", "Qr7fzmep8g7h7ymfxy74lgc0v950j3r2959lhtxxsl", NetworkMainnet},
 		{"legacy mainnet on regtest", "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu", NetworkRegtest},
 		{"legacy corrupted checksum", "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggv", NetworkMainnet},
 	}
