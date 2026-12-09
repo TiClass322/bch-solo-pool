@@ -32,10 +32,10 @@ done
 bcli getblockchaininfo >/dev/null
 
 echo "[2/6] Creating regtest wallet and mining 501 blocks (activating BIP34)..."
-bcli createwallet "pooltest" >/dev/null 2>&1 || bcli loadwallet "pooltest" >/dev/null 2>&1 || true
-SEED_ADDR="$(bcli getnewaddress)"
+bcli createwallet "pooltest" >/dev/null 2>&1 || bcli loadwallet "pooltest" >/dev/null
+SEED_ADDR="$(bcli -rpcwallet=pooltest getnewaddress)"
 bcli generatetoaddress 501 "$SEED_ADDR" >/dev/null
-POOL_ADDR="$(bcli getnewaddress)"
+POOL_ADDR="$(bcli -rpcwallet=pooltest getnewaddress)"
 echo "Pool CashAddr payout address: $POOL_ADDR"
 
 echo "[3/6] Building bch-solo-pool and miner-sim..."
@@ -64,6 +64,11 @@ for _ in $(seq 1 30); do
   fi
   sleep 0.5
 done
+if ! curl -fsS "http://127.0.0.1:8080/api/status" >/dev/null 2>&1; then
+  echo "ERROR: bch-solo-pool failed to start; log output:"
+  cat "$TMP_DIR/pool.log"
+  exit 1
+fi
 
 echo "[5/6] Mining 2 real BCH regtest blocks via Stratum v1 + BIP320 AsicBoost..."
 "$TMP_DIR/miner-sim" \
@@ -84,7 +89,8 @@ fi
 
 BEST_HASH="$(bcli getbestblockhash)"
 BLOCK_JSON="$(bcli getblock "$BEST_HASH" 2)"
-if ! grep -q "$POOL_ADDR" <<<"$BLOCK_JSON"; then
+POOL_ADDR_NO_PREFIX="${POOL_ADDR#bchreg:}"
+if ! grep -q "$POOL_ADDR_NO_PREFIX" <<<"$BLOCK_JSON"; then
   echo "ERROR: coinbase of block $BEST_HASH did not pay to $POOL_ADDR"
   cat "$TMP_DIR/pool.log"
   exit 1
