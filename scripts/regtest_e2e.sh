@@ -107,6 +107,8 @@ LEGACY_BLK_H=$((H_AFTER_AB + 1))
 for _ in $(seq 1 3); do
   bcli -rpcwallet=pooltest sendtoaddress "$TX_RECV" 0.1 >/dev/null
 done
+# Wait >5s so BCHN's internal getblocktemplate cache expires and picks up the new mempool txs.
+sleep 6
 start_pool
 
 if ! timeout 60s "$TMP_DIR/miner-sim" \
