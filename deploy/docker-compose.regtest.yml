@@ -6,6 +6,7 @@ services:
       - -printtoconsole
       - -regtest=1
       - -server=1
+      - -allowunconnectedmining=1
       - -rpcport=18443
       - -rpcbind=0.0.0.0
       - -rpcallowip=0.0.0.0/0
