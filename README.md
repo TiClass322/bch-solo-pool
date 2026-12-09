@@ -11,10 +11,22 @@ A lightweight, pure-Go (`CGO_ENABLED=0`), single-binary **Bitcoin Cash (BCH) Sol
 - **Stratum v1 + AsicBoost:** BIP310/BIP320 `mining.configure` (`version-rolling`), `vardiff`, and per-job share deduplication.
 - **Observability & Safety:** Per-IP connection caps, Token Bucket rate limiting, slowloris line limits, embedded live SSE UI, `/metrics` for Prometheus, and optional Telegram notifications.
 
+## Quick Start (`--demo` mode)
+
+Run the pool with its built-in cryptographic mock BCH node (`regtest` rules) and connect the CPU miner simulator:
+
+```powershell
+# Terminal 1: start the pool in demo mode
+go run ./cmd/pool --demo
+
+# Terminal 2: connect the Stratum v1 CPU simulator
+go run ./cmd/miner-sim --pool 127.0.0.1:3333 --worker rig-01 --threads 2
+```
+
 ## Roadmap
 
 - [x] **Milestone 1:** Project bootstrap, fail-fast configuration, and BCH consensus primitives (`address`, `coinbase`, `merkle`, `header`)
-- [ ] **Milestone 2:** BCHN RPC + ZMQ client, built-in Mock RPC, Stratum v1 server, and `cmd/miner-sim`
+- [x] **Milestone 2:** BCHN RPC + ZMQ client, built-in MockNode, Stratum v1 server (`VarDiff`, BIP320 `version-rolling`), and `cmd/miner-sim`
 - [ ] **Milestone 3:** Anti-flood guard and pure-Go SQLite (WAL) persistence
 - [ ] **Milestone 4:** Embedded live SSE dashboard, Prometheus metrics, and Telegram alerts
 - [ ] **Milestone 5:** CLI load benchmark (`cmd/loadgen`) and `pprof` profiling
