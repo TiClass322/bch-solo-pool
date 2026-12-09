@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release-binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+          cache: true
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run unit & integration tests with race detector
+        run: go test -count=1 -race ./...
+
+      - name: Build static pure-Go release archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p dist
+          for target in "linux amd64" "linux arm64" "darwin arm64" "windows amd64"; do
+            read -r GOOS GOARCH <<<"$target"
+            EXT=""
+            if [[ "$GOOS" == "windows" ]]; then EXT=".exe"; fi
+            STAGE="$(mktemp -d)"
+            PKG="bch-solo-pool_${TAG}_${GOOS}_${GOARCH}"
+            mkdir -p "$STAGE/$PKG"
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "$STAGE/$PKG/bch-solo-pool${EXT}" ./cmd/pool
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "$STAGE/$PKG/miner-sim${EXT}" ./cmd/miner-sim
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "$STAGE/$PKG/loadgen${EXT}" ./cmd/loadgen
+            cp README.md LICENSE .env.example "$STAGE/$PKG/"
+            if [[ "$GOOS" == "windows" ]]; then
+              (cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/dist/${PKG}.zip" "$PKG")
+            else
+              tar -C "$STAGE" -czf "dist/${PKG}.tar.gz" "$PKG"
+            fi
+            rm -rf "$STAGE"
+          done
+          (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "bch-solo-pool ${TAG}" \
+              --generate-notes
+          fi
+
+  release-docker:
+    needs: release-binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute lowercase GHCR image name
+        run: echo "IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Build and push multi-arch Docker image (amd64 + arm64)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ github.ref_name }}
+            ${{ env.IMAGE_NAME }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.version=${{ github.ref_name }}

@@ -1,5 +1,8 @@
 # --- Build Stage ---
-FROM golang:1.27-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 
 WORKDIR /src
 
@@ -8,7 +11,7 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/bch-solo-pool ./cmd/pool
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/bch-solo-pool ./cmd/pool
 RUN mkdir -p /data && chown 65532:65532 /data
 
 # --- Runtime Stage (distroless, non-root, <25 MB) ---

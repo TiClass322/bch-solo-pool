@@ -1,11 +1,14 @@
 # bch-solo-pool
 
 [![CI](https://github.com/TiClass322/bch-solo-pool/actions/workflows/ci.yml/badge.svg)](https://github.com/TiClass322/bch-solo-pool/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/TiClass322/bch-solo-pool)](https://github.com/TiClass322/bch-solo-pool/releases/latest)
 [![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go)](https://go.dev/)
 [![CGO](https://img.shields.io/badge/CGO-0%20(Pure--Go)-0ac18e)](#english)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Language / Язык:** [English](#english) | [Русский](#русский)
+
+![bch-solo-pool live SSE dashboard](docs/dashboard.png)
 
 ---
 
@@ -22,7 +25,7 @@ A lightweight, pure-Go (`CGO_ENABLED=0`), single-binary **Bitcoin Cash (BCH) Sol
 | **Test locally without a node or ASIC** | [1. 60-Second Demo Mode](#1-60-second-demo-mode-no-node-or-asic-needed) | Go 1.27+ | ~60 sec |
 | **Mine real BCH mainnet on a server / VPS / Linux box** | [2. Production Solo Mining (Docker + Pruned BCHN)](#2-production-solo-mining-docker--pruned-bchn) | Docker + 20 GB disk + 4 GB RAM | ~5 min + IBD sync |
 | **Connect WhatsMiner / Antminer / Bitaxe / NerdQAxe** | [3. Connecting Real Miners](#3-connecting-real-miners) | Running pool + miner | ~2 min |
-| **Run without Docker (Windows / Linux / Raspberry Pi)** | [4. Standalone Binary (No Docker)](#4-standalone-binary-no-docker) | Go 1.27+ (+ BCHN node for mainnet) | ~2 min |
+| **Run without Docker (Pre-built / Binary)** | [4. Standalone Binary (No Docker)](#4-standalone-binary-no-docker) | Pre-built archive (or Go 1.27+) + BCHN node | ~2 min |
 | **One-click on UmbrelOS** | [`deploy/umbrel/`](deploy/umbrel/README.md) | UmbrelOS + Bitcoin Cash Node app | ~3 min |
 
 ### Architecture
@@ -197,6 +200,8 @@ ALLOW_CIDRS=203.0.113.45/32,192.168.1.0/24
 
 ### 4. Standalone Binary (No Docker)
 
+You can download pre-built static binaries (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`) directly from [**GitHub Releases**](https://github.com/TiClass322/bch-solo-pool/releases/latest) (or pull the multi-arch container image `ghcr.io/ticlass322/bch-solo-pool:latest`), or build from source with zero C dependencies.
+
 1. Configure `bitcoin.conf` on your BCHN node:
    ```ini
    server=1
@@ -317,7 +322,7 @@ bash scripts/regtest_e2e.sh
 | **Посмотреть и протестировать локально за 1 минуту** | [1. Быстрый демо-режим (`--demo`)](#1-быстрый-демо-режим-за-1-минуту-без-ноды-и-asic) | Только Go 1.27+ | ~1 минута |
 | **Боевой запуск в майнет (Docker + обрезанная нода BCHN)** | [2. Продакшн-запуск: Docker + обрезанная нода BCHN](#2-продакшн-запуск-docker--обрезанная-нода-bchn) | Docker + 20 ГБ диска + 4 ГБ RAM | ~5 мин + синхронизация ноды |
 | **Подключить WhatsMiner / Antminer / Bitaxe / NerdQAxe** | [3. Подключение реальных майнеров](#3-подключение-реальных-майнеров) | Запущенный пул + майнер | ~2 минуты |
-| **Запуск без Docker (Windows / Linux / Raspberry Pi)** | [4. Запуск без Docker (отдельный бинарник)](#4-запуск-без-docker-отдельный-бинарник) | Go 1.27+ (+ нода BCHN для mainnet) | ~2 минуты |
+| **Запуск без Docker (готовый бинарник)** | [4. Запуск без Docker (отдельный бинарник)](#4-запуск-без-docker-отдельный-бинарник) | Архив из Releases (или Go 1.27+) + нода BCHN | ~2 минуты |
 | **Установка в 1 клик на UmbrelOS** | [`deploy/umbrel/`](deploy/umbrel/README.md) | UmbrelOS + нода Bitcoin Cash | ~3 минуты |
 
 ### Архитектура
@@ -456,6 +461,8 @@ ALLOW_CIDRS=203.0.113.45/32,192.168.1.0/24
 ---
 
 ### 4. Запуск без Docker (отдельный бинарник)
+
+Готовые статические сборки под `linux/amd64`, `linux/arm64` (Raspberry Pi), `darwin/arm64` и `windows/amd64` можно скачать напрямую в [**GitHub Releases**](https://github.com/TiClass322/bch-solo-pool/releases/latest) (либо использовать готовый образ `ghcr.io/ticlass322/bch-solo-pool:latest`), либо собрать из исходников.
 
 1. Убедитесь, что в вашем `bitcoin.conf` на ноде BCHN включены RPC и ZMQ:
    ```ini
