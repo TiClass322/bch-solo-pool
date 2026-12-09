@@ -71,12 +71,16 @@ if ! curl -fsS "http://127.0.0.1:8080/api/status" >/dev/null 2>&1; then
 fi
 
 echo "[5/6] Mining 2 real BCH regtest blocks via Stratum v1 + BIP320 AsicBoost..."
-"$TMP_DIR/miner-sim" \
+if ! timeout 60s "$TMP_DIR/miner-sim" \
   --pool "127.0.0.1:3333" \
   --worker "ci-e2e" \
   --threads 1 \
   --version-rolling=true \
-  --max-blocks 2
+  --max-blocks 2; then
+  echo "ERROR: miner-sim failed or timed out; pool log output:"
+  cat "$TMP_DIR/pool.log"
+  exit 1
+fi
 
 echo "[6/6] Verifying BCHN chain state, coinbase payout, dashboard, and Prometheus..."
 HEIGHT="$(bcli getblockcount)"

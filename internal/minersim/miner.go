@@ -465,7 +465,7 @@ func (m *Miner) mineLoop(ctx context.Context, cancelRun context.CancelFunc, thre
 					select {
 					case <-ctx.Done():
 						return
-					case <-time.After(80 * time.Millisecond):
+					case <-time.After(500 * time.Millisecond):
 					}
 				}
 			}

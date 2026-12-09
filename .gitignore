@@ -9,13 +9,13 @@
 *.db-shm
 
 # Build & test artifacts
-bin/
-bch-solo-pool
-bch-solo-pool.exe
-miner-sim
-miner-sim.exe
-loadgen
-loadgen.exe
+/bin/
+/bch-solo-pool
+/bch-solo-pool.exe
+/miner-sim
+/miner-sim.exe
+/loadgen
+/loadgen.exe
 coverage.out
 *.prof
 
