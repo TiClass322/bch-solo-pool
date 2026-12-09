@@ -106,6 +106,7 @@ func (t *Telegram) NotifyBestShare(ctx context.Context, worker string, shareDiff
 		t.mu.Unlock()
 		return false, nil
 	}
+	prevSent := t.lastBestSent
 	t.lastBestSent = now
 	t.mu.Unlock()
 
@@ -120,6 +121,11 @@ func (t *Telegram) NotifyBestShare(ctx context.Context, worker string, shareDiff
 		pct,
 	)
 	if err := t.send(ctx, msg); err != nil {
+		t.mu.Lock()
+		if t.lastBestSent.Equal(now) {
+			t.lastBestSent = prevSent
+		}
+		t.mu.Unlock()
 		return false, err
 	}
 	return true, nil

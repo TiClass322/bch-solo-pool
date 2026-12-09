@@ -173,3 +173,22 @@ func TestHelpAndRPCURLRedaction(t *testing.T) {
 		t.Fatalf("RedactedString leaked password from RPC URL: %s", redacted)
 	}
 }
+
+func TestAllowCIDRsSupportsBareIPs(t *testing.T) {
+	cfg, err := LoadFromEnvAndFlags(
+		[]string{"--demo", "--allow-cidrs", "203.0.113.45, 2001:db8::1, 192.168.1.0/24"},
+		mapEnv(nil),
+	)
+	if err != nil {
+		t.Fatalf("LoadFromEnvAndFlags failed for bare IPs in ALLOW_CIDRS: %v", err)
+	}
+	if len(cfg.AllowCIDRs) != 3 {
+		t.Fatalf("expected 3 prefixes, got %d", len(cfg.AllowCIDRs))
+	}
+	if cfg.AllowCIDRs[0].String() != "203.0.113.45/32" {
+		t.Fatalf("expected /32 prefix for bare IPv4, got %s", cfg.AllowCIDRs[0].String())
+	}
+	if cfg.AllowCIDRs[1].String() != "2001:db8::1/128" {
+		t.Fatalf("expected /128 prefix for bare IPv6, got %s", cfg.AllowCIDRs[1].String())
+	}
+}

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const maxRPCResponseBytes = 32 << 20 // 32 MiB cap for large block templates
+const maxRPCResponseBytes = 128 << 20 // 128 MiB cap for large BCH block templates
 
 // BCHNClient communicates with Bitcoin Cash Node via JSON-RPC 1.0 over HTTP.
 type BCHNClient struct {

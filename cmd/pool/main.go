@@ -84,7 +84,10 @@ func (s *poolSink) OnShare(ev stratum.ShareEvent) {
 
 	snap, snapErr := s.store.Snapshot(recCtx, time.Now())
 	if s.metrics != nil {
-		best := ev.ShareDiff
+		best := 0.0
+		if ev.Status == stratum.ShareAccepted {
+			best = ev.ShareDiff
+		}
 		if snapErr == nil && snap.BestShare > best {
 			best = snap.BestShare
 		}
@@ -344,10 +347,16 @@ func run() int {
 		}
 	}
 
+	stratumPort := "3333"
+	if _, port, splitErr := net.SplitHostPort(cfg.StratumListen); splitErr == nil && port != "" {
+		stratumPort = port
+	}
+
 	webSrv, err := web.NewServer(web.Config{
 		Store:         st,
 		Network:       cfg.Network,
 		PayoutAddress: cfg.PayoutAddress,
+		StratumPort:   stratumPort,
 		Demo:          cfg.Demo,
 		StartedAt:     time.Now(),
 		RuntimeStats:  runtimeStatsFn,
@@ -406,6 +415,7 @@ func run() int {
 		httpSrv := &http.Server{
 			Handler:           webHandler,
 			ReadHeaderTimeout: 5 * time.Second,
+			BaseContext:       func(net.Listener) context.Context { return ctx },
 		}
 		logger.Info("web dashboard listening", "url", "http://"+webLn.Addr().String())
 		wg.Add(1)
@@ -440,6 +450,7 @@ func run() int {
 		mSrv := &http.Server{
 			Handler:           mMux,
 			ReadHeaderTimeout: 5 * time.Second,
+			BaseContext:       func(net.Listener) context.Context { return ctx },
 		}
 		logger.Info("prometheus metrics listening", "url", "http://"+mLn.Addr().String()+"/metrics")
 		wg.Add(1)
@@ -478,6 +489,7 @@ func run() int {
 		pSrv := &http.Server{
 			Handler:           pMux,
 			ReadHeaderTimeout: 5 * time.Second,
+			BaseContext:       func(net.Listener) context.Context { return ctx },
 		}
 		logger.Info("pprof server listening", "url", "http://"+pLn.Addr().String()+"/debug/pprof/")
 		wg.Add(1)

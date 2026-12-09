@@ -78,6 +78,11 @@ func (j *Job) MarkShareIfNew(key string) bool {
 
 // NotifyParams returns the Stratum v1 mining.notify params array.
 func (j *Job) NotifyParams(forceClean bool) []any {
+	return j.NotifyParamsWithClean(j.CleanJobs || forceClean)
+}
+
+// NotifyParamsWithClean returns the Stratum v1 mining.notify params array with an explicit clean_jobs flag.
+func (j *Job) NotifyParamsWithClean(clean bool) []any {
 	branches := j.MerkleBranchHex
 	if branches == nil {
 		branches = []string{}
@@ -91,7 +96,7 @@ func (j *Job) NotifyParams(forceClean bool) []any {
 		j.VersionHex,
 		j.NBitsHex,
 		j.NTimeHex,
-		j.CleanJobs || forceClean,
+		clean,
 	}
 }
 

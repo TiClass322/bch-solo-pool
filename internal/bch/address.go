@@ -111,7 +111,10 @@ func DecodeAddressToScriptPubKey(addr string, net Network) ([]byte, error) {
 	}
 	// Try CashAddr without prefix if all characters are in the CashAddr alphabet (case-insensitive).
 	if looksLikePrefixlessCashAddr(addr) {
-		return decodeCashAddr(expectedPrefix+":"+addr, expectedPrefix)
+		if err := checkNoMixedCase(addr); err != nil {
+			return nil, err
+		}
+		return decodeCashAddr(expectedPrefix+":"+strings.ToLower(addr), expectedPrefix)
 	}
 	return decodeLegacyBase58Check(addr, net)
 }

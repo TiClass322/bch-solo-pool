@@ -260,7 +260,7 @@ func (s *Store) RecordShare(ctx context.Context, ev stratum.ShareEvent) (bool, e
 	if ev.IsBlock && ev.BlockHash != "" {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT OR IGNORE INTO blocks (height, hash, reward_satoshis, worker, difficulty, status, found_at)
-			VALUES (?, ?, ?, ?, ?, 'submitted', ?)
+			VALUES (?, ?, ?, ?, ?, 'accepted', ?)
 		`, ev.BlockHeight, ev.BlockHash, ev.RewardSatoshis, worker, ev.NetworkDiff, unixSec); err != nil {
 			return false, fmt.Errorf("insert block: %w", err)
 		}

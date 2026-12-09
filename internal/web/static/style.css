@@ -345,6 +345,11 @@ select {
   justify-content: flex-start;
   padding: 12px 10px;
   gap: 18px;
+  position: sticky;
+  top: 48px;
+  align-self: flex-start;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
 }
 
 .pm-sidebar-section {
@@ -449,7 +454,6 @@ select {
 }
 
 .pm-sidebar-footer {
-  margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid var(--pm-border);
 }
@@ -929,6 +933,11 @@ select {
   background: var(--pm-green-tint);
 }
 
+.pm-status-chip.submitted {
+  color: var(--pm-amber);
+  background: var(--pm-amber-tint);
+}
+
 .pm-status-chip.rejected {
   color: var(--pm-red);
   background: var(--pm-red-tint);
@@ -1078,6 +1087,8 @@ select {
     top: 48px;
     left: 0;
     bottom: 0;
+    max-height: none;
+    align-self: stretch;
     z-index: 40;
     transform: translateX(-100%);
     transition: transform 0.18s ease;

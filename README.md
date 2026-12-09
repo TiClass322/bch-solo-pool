@@ -177,7 +177,7 @@ Protocol compatibility covers standard Stratum v1 and BIP320 AsicBoost dialects 
 
 > **Verification Status & Hardware Notice:**
 > - **Verified in CI & tests:** Multi-transaction **CTOR** blocks (with real mempool transactions & fees), Merkle branches, CashAddr coinbase payouts, restart persistence, **BIP320 AsicBoost**, and legacy Stratum v1 against a real **`uphold/bitcoin-cash-node`** container in `-regtest` mode, plus protocol-level ASIC firmware dialect tests, `-race`, and `govulncheck`.
-> - **Physical ASIC disclaimer:** This pool has **not yet been tested by the author on physical ASIC hardware in mainnet**. Before running a high-hashrate ASIC unattended, validate first on `testnet4`/`chipnet` or monitor closely for 1–2 hours on mainnet to verify `Rejected = 0`, low `Stale`, and matching `1h` effective hashrate vs. your miner's UI. Please report any firmware-specific quirks in **GitHub Issues**.
+> - **Physical ASIC disclaimer:** Hardware, ASIC firmware, and host environments almost certainly differ between the author and users, and this pool has **not yet been tested by the author on physical ASIC hardware in mainnet**. Always test locally on your own setup first (`--demo`, `testnet4`/`chipnet`, or a monitored 1–2 hour run on mainnet verifying `Rejected = 0`, low `Stale`, and matching `1h` effective hashrate vs. your miner's UI). If any issues or firmware quirks appear, please report them with logs in **GitHub Issues** or adapt/fix them for your hardware using an AI coding assistant (PRs welcome).
 
 | Field in Miner Web UI | What to Enter | Notes |
 |---|---|---|
@@ -442,7 +442,7 @@ ssh -N -L 18080:127.0.0.1:8080 user@IP_ВАШЕГО_СЕРВЕРА
 
 > **Статус проверки и важное предупреждение для владельцев ASIC:**
 > - **Что уже проверено на 100%:** сборка **непустых CTOR-блоков** с реальными транзакциями и комиссиями из мемпула, Merkle-ветки, CashAddr coinbase, персистентность после рестарта, **BIP320 AsicBoost** и legacy Stratum v1 на реальном контейнере **`uphold/bitcoin-cash-node`** (`-regtest`), а также протокольные тесты диалектов прошивок ASIC, `-race` и `govulncheck`.
-> - **Проверка на физическом железе:** у автора на данный момент нет физического ASIC, поэтому пул **ещё не обкатывался на реальном железе в `mainnet`**. Перед длительным майнингом рекомендуем сначала прогнать 1–2 часа под наблюдением (или в сети `testnet4`/`chipnet`) и убедиться, что `Rejected = 0`, низкий `Stale` и эффективный хешрейт (`1h`) на дашборде совпадает с веб-панелью вашего майнера. При любых особенностях конкретной прошивки — открывайте Issue с логами!
+> - **Проверка на физическом железе:** железо, прошивки ASIC и окружение у автора и у пользователей скорее всего разные, а сам пул **ещё не обкатывался на физическом ASIC-оборудовании в `mainnet`**. Поэтому перед запуском на постоянку обязательно сначала протестируйте работу у себя (`--demo`, `testnet4`/`chipnet` или 1–2 часа под наблюдением с проверкой `Rejected = 0`, низкого `Stale` и совпадения `1h` хешрейта с веб-панелью майнера). Если возникнут какие-то неполадки — отправляйте их с логами в **GitHub Issues** или исправляйте/адаптируйте под свою конфигурацию с помощью нейросети (PR приветствуются).
 
 Что прописать в веб-интерфейсе майнера (раздел **Pool 1** / **Miner Configuration**):
 

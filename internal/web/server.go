@@ -43,6 +43,7 @@ type StatusResponse struct {
 	Network         bch.Network         `json:"network"`
 	Demo            bool                `json:"demo"`
 	PayoutAddress   string              `json:"payout_address"`
+	StratumPort     string              `json:"stratum_port"`
 	UptimeSeconds   float64             `json:"uptime_seconds"`
 	BlockHeight     int64               `json:"block_height"`
 	NetworkDiff     float64             `json:"network_diff"`
@@ -68,6 +69,7 @@ type Config struct {
 	Store         *store.Store
 	Network       bch.Network
 	PayoutAddress string
+	StratumPort   string
 	Demo          bool
 	StartedAt     time.Time
 	RuntimeStats  func() RuntimeInfo
@@ -93,6 +95,9 @@ func NewServer(cfg Config) (*Server, error) {
 	sub, err := fs.Sub(staticFS, "static")
 	if err != nil {
 		return nil, fmt.Errorf("embed static fs: %w", err)
+	}
+	if cfg.StratumPort == "" {
+		cfg.StratumPort = "3333"
 	}
 	started := cfg.StartedAt
 	if started.IsZero() {
@@ -191,6 +196,7 @@ func (s *Server) buildStatus(ctx context.Context) (StatusResponse, error) {
 		Network:         s.cfg.Network,
 		Demo:            s.cfg.Demo,
 		PayoutAddress:   s.cfg.PayoutAddress,
+		StratumPort:     s.cfg.StratumPort,
 		UptimeSeconds:   now.Sub(s.started).Seconds(),
 		BlockHeight:     rt.Height,
 		NetworkDiff:     rt.NetworkDiff,
