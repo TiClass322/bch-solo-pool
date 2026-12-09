@@ -1,5 +1,7 @@
 # bch-solo-pool
 
+Repository: `github.com/TiClass322/bch-solo-pool`
+
 A lightweight, pure-Go (`CGO_ENABLED=0`), single-binary **Bitcoin Cash (BCH) Solo Mining Pool** (Stratum v1) with BIP320 AsicBoost support, CashAddr/BIP34 consensus primitives, anti-flood guard, SQLite WAL persistence, embedded live SSE dashboard, Prometheus metrics, Telegram alerts, and dual Mock-RPC / BCHN `regtest` verification.
 
 ## Architecture Overview

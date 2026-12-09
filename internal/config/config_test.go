@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"bch-solo-pool/internal/bch"
+	"github.com/TiClass322/bch-solo-pool/internal/bch"
 )
 
 func mapEnv(m map[string]string) func(string) string {

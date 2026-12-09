@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"bch-solo-pool/internal/bch"
+	"github.com/TiClass322/bch-solo-pool/internal/bch"
 )
 
 const DefaultDemoPayoutAddress = "bchreg:qr7fzmep8g7h7ymfxy74lgc0v950j3r295m39d8z59"
