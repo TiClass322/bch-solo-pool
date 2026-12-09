@@ -172,7 +172,11 @@ Then visit `http://127.0.0.1:18080` in your local browser.
 
 ### 3. Connecting Real Miners
 
-Compatible with **WhatsMiner**, **Antminer**, **Bitaxe**, **NerdQAxe**, **Avalon**, `cgminer`, and `bfgminer` (Stratum v1 + optional BIP320 AsicBoost):
+Protocol compatibility covers standard Stratum v1 and BIP320 AsicBoost dialects (`Antminer/cgminer`, `WhatsMiner/btminer`, `Bitaxe/ESP-Miner`, `NerdMiner`, `bfgminer`).
+
+> **Verification Status & Hardware Notice:**
+> - **Verified in CI & tests:** Multi-transaction **CTOR** blocks (with real mempool transactions & fees), Merkle branches, CashAddr coinbase payouts, restart persistence, **BIP320 AsicBoost**, and legacy Stratum v1 against a real **`uphold/bitcoin-cash-node`** container in `-regtest` mode, plus protocol-level ASIC firmware dialect tests, `-race`, and `govulncheck`.
+> - **Physical ASIC disclaimer:** This pool has **not yet been tested by the author on physical ASIC hardware in mainnet**. Before running a high-hashrate ASIC unattended, validate first on `testnet4`/`chipnet` or monitor closely for 1–2 hours on mainnet to verify `Rejected = 0`, low `Stale`, and matching `1h` effective hashrate vs. your miner's UI. Please report any firmware-specific quirks in **GitHub Issues**.
 
 | Field in Miner Web UI | What to Enter | Notes |
 |---|---|---|
@@ -432,7 +436,11 @@ ssh -N -L 18080:127.0.0.1:8080 user@IP_ВАШЕГО_СЕРВЕРА
 
 ### 3. Подключение реальных майнеров
 
-Пул протестирован на совместимость со стандартным Stratum v1 и BIP320 AsicBoost: **WhatsMiner**, **Antminer**, **Bitaxe**, **NerdQAxe**, **Avalon**, `cgminer`, `bfgminer`.
+Пул реализует стандартный протокол Stratum v1 и BIP320 AsicBoost (покрыты диалекты **WhatsMiner / btminer**, **Antminer / cgminer**, **Bitaxe / ESP-Miner**, **NerdQAxe**, **NerdMiner**).
+
+> **Статус проверки и важное предупреждение для владельцев ASIC:**
+> - **Что уже проверено на 100%:** сборка **непустых CTOR-блоков** с реальными транзакциями и комиссиями из мемпула, Merkle-ветки, CashAddr coinbase, персистентность после рестарта, **BIP320 AsicBoost** и legacy Stratum v1 на реальном контейнере **`uphold/bitcoin-cash-node`** (`-regtest`), а также протокольные тесты диалектов прошивок ASIC, `-race` и `govulncheck`.
+> - **Проверка на физическом железе:** у автора на данный момент нет физического ASIC, поэтому пул **ещё не обкатывался на реальном железе в `mainnet`**. Перед длительным майнингом рекомендуем сначала прогнать 1–2 часа под наблюдением (или в сети `testnet4`/`chipnet`) и убедиться, что `Rejected = 0`, низкий `Stale` и эффективный хешрейт (`1h`) на дашборде совпадает с веб-панелью вашего майнера. При любых особенностях конкретной прошивки — открывайте Issue с логами!
 
 Что прописать в веб-интерфейсе майнера (раздел **Pool 1** / **Miner Configuration**):
 
